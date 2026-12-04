@@ -119,6 +119,49 @@ async function enviarVentas(ventas, onLote) {
   return totals;
 }
 
+// ventas_paciente — una fila por línea de venta con CIP, para cálculo de fidelidad_marca
+// y análisis por paciente en Railway. Mismo patrón de batching que enviarVentas.
+async function enviarVentasPaciente(lineas, onLote) {
+  const batchSize = parseInt(process.env.BATCH_SIZE, 10) || 500;
+  const batches   = chunk(lineas, batchSize);
+  const totals    = { total: 0, upserts: 0, errors: 0 };
+  for (let i = 0; i < batches.length; i++) {
+    if (abortRequested) { log.warn(`Envío de ventas_paciente cancelado (${i}/${batches.length} lotes enviados)`); throw new SyncAbortedError(); }
+    log.info(`Enviando lote ventas-paciente ${i + 1}/${batches.length} (${batches[i].length})...`);
+    if (onLote) onLote(i + 1, batches.length);
+    try {
+      const r = await request('/api/sync/ventas-paciente', { method: 'POST', body: { lineas: batches[i] } });
+      totals.total += r.total || 0; totals.upserts += r.upserts || 0; totals.errors += r.errors || 0;
+    } catch (err) {
+      log.error(`Lote ${i + 1} falló:`, err.message);
+      totals.errors += batches[i].length;
+    }
+  }
+  return totals;
+}
+
+// stock_minmax_hist — valores actuales de StockMinimo/StockMaximo de Farmatic para los CNs
+// que cambiaron respecto al último envío. El agente hace el diff localmente; el backend
+// solo recibe los CNs que realmente cambiaron (o son nuevos), y hace UPSERT.
+async function enviarStockMinmaxHist(cambios, onLote) {
+  const batchSize = parseInt(process.env.BATCH_SIZE, 10) || 500;
+  const batches   = chunk(cambios, batchSize);
+  const totals    = { total: 0, upserts: 0, errors: 0 };
+  for (let i = 0; i < batches.length; i++) {
+    if (abortRequested) { log.warn(`Envío de stock-minmax-hist cancelado (${i}/${batches.length} lotes enviados)`); throw new SyncAbortedError(); }
+    log.info(`Enviando lote stock-minmax-hist ${i + 1}/${batches.length} (${batches[i].length})...`);
+    if (onLote) onLote(i + 1, batches.length);
+    try {
+      const r = await request('/api/sync/stock-minmax-hist', { method: 'POST', body: { cambios: batches[i] } });
+      totals.total += r.total || 0; totals.upserts += r.upserts || 0; totals.errors += r.errors || 0;
+    } catch (err) {
+      log.error(`Lote ${i + 1} falló:`, err.message);
+      totals.errors += batches[i].length;
+    }
+  }
+  return totals;
+}
+
 async function enviarRecepciones(recepciones, onLote) {
   const batchSize = parseInt(process.env.BATCH_SIZE, 10) || 500;
   const batches   = chunk(recepciones, batchSize);
@@ -526,6 +569,8 @@ module.exports = {
   status,
   enviarProductos,
   enviarVentas,
+  enviarVentasPaciente,
+  enviarStockMinmaxHist,
   enviarRecepciones,
   enviarRecepcionesDetalle,
   enviarComprasMensuales,

@@ -12,6 +12,10 @@
  *       nadie haya dado consentimiento todavía (mismo patrón que syncClientesResumen).
  */
 
+// DEPRECATED (04/12/2026): este cálculo se trasladará a Railway sobre ventas_paciente
+// con nuevas definiciones. No ampliar ni modificar este archivo — se eliminará cuando
+// el nuevo cálculo esté operativo.
+
 const Database = require('better-sqlite3');
 const path = require('path');
 

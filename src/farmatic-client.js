@@ -643,6 +643,10 @@ async function fetchProductos() {
       principio_activo: null,
       grupo_homogeneo:  r.gh      || null,
       codigo_gh:        r.ch      || null,
+      // origen_gh: 'consejo' si viene de BP_CONJARTI, null si no tiene GH — se puede
+      // sobreescribir a 'heredado_farmatic' por el bloque de herencia más abajo.
+      origen_gh:        r.ch != null ? 'consejo' : null,
+      grupo_farmatic_origen: null,
       pvp_menor:        pvpMenor,
       pvp,
       pvl,
@@ -680,6 +684,102 @@ async function fetchProductos() {
   if (totalDescartados > 0) {
     log.info(`Descartados: ${totalDescartados} (sinCN=${descartados.sinCN}, cnInvalido=${descartados.cnInvalido}, sinNombre=${descartados.sinNombre}, pvpInvalido=${descartados.pvpInvalido}, duplicado=${descartados.duplicado}, pvpSuperior=${descartados.pvpSuperior})`);
   }
+
+  // ── Herencia de GH desde GrupoFarmatic (Change 4) ──────────────────────────────────────
+  // Para los productos sin BP_CONJARTI (codigo_gh === null), intenta heredar el GH del
+  // GrupoGenerico de Farmatic. Solo se hereda si el mapeo es unívoco (un IdGrupoGen → un único
+  // CODConjunto en el Consejo). Envuelto en try/catch: si GeneArti no está disponible, se
+  // salta la herencia en silencio y se devuelven los productos tal cual.
+  try {
+    const cnsSinGH = productos.filter(p => p.codigo_gh === null).map(p => p.codigo_nacional);
+    if (cnsSinGH.length > 0) {
+      // Paso 1: mapa IdGrupoGen → Set<CODConjunto> para todos los productos con BP_CONJARTI
+      const mapaGrupoR = await p.request().query(`
+        SELECT ga.IdGrupoGen, CAST(bpc.CODConjunto AS VARCHAR) AS cod_conjunto
+        FROM GeneArti ga
+        JOIN ${cdb}.dbo.BP_CONJARTI bpc
+          ON LTRIM(RTRIM(ga.IdArticu)) = LTRIM(RTRIM(bpc.CODIGO)) AND bpc.CODCCAA = 0
+        WHERE ga.IdGrupoGen IS NOT NULL AND ga.IdGrupoGen > 0
+        GROUP BY ga.IdGrupoGen, bpc.CODConjunto
+      `).catch(() => ({ recordset: [] }));
+
+      // Construir mapa IdGrupoGen → Set<codConjunto>
+      const mapaGrupo = new Map();
+      for (const row of mapaGrupoR.recordset) {
+        const idg = Number(row.IdGrupoGen);
+        const cod = row.cod_conjunto != null ? String(row.cod_conjunto).trim() : null;
+        if (!idg || !cod) continue;
+        if (!mapaGrupo.has(idg)) mapaGrupo.set(idg, new Set());
+        mapaGrupo.get(idg).add(cod);
+      }
+      // Solo mapeos unívocos; warn para ambiguos
+      const mapeoUnivoco = new Map(); // IdGrupoGen → codConjunto
+      for (const [idg, conjuntos] of mapaGrupo) {
+        if (conjuntos.size === 1) {
+          mapeoUnivoco.set(idg, [...conjuntos][0]);
+        } else {
+          log.warn(`GH herencia: IdGrupoGen ${idg} ambiguo (${conjuntos.size} CODConjunto: ${[...conjuntos].join(', ')}) — omitido`);
+        }
+      }
+
+      // Paso 2: nombres de BP_CONJUNTOS (una sola query)
+      const mapaGHNombre = new Map(); // codConjunto → nombre
+      try {
+        const conjuntosNombresR = await p.request().query(
+          `SELECT CAST(CODCONJUNTO AS VARCHAR) AS cod, NOMBRE FROM ${cdb}.dbo.BP_CONJUNTOS WHERE CODCCAA = 0`
+        );
+        for (const row of conjuntosNombresR.recordset) {
+          if (row.cod != null && row.NOMBRE != null) {
+            mapaGHNombre.set(String(row.cod).trim(), String(row.NOMBRE).trim());
+          }
+        }
+      } catch (e) {
+        log.warn('GH herencia: no se pudo cargar BP_CONJUNTOS nombres:', e.message);
+      }
+
+      // Paso 3: IdGrupoGen de los CNs sin GH — en lotes de 500 para evitar IN() muy larga
+      const mapaGeneArti = new Map(); // cn → idGrupoGen
+      const LOTE = 500;
+      for (let i = 0; i < cnsSinGH.length; i += LOTE) {
+        const lote = cnsSinGH.slice(i, i + LOTE);
+        const inClause = lote.map(c => `'${c.replace(/'/g, "''")}'`).join(',');
+        const gaR = await p.request().query(`
+          SELECT LTRIM(RTRIM(ga.IdArticu)) AS cn, ga.IdGrupoGen
+          FROM GeneArti ga
+          WHERE LTRIM(RTRIM(ga.IdArticu)) IN (${inClause})
+            AND ga.IdGrupoGen IS NOT NULL AND ga.IdGrupoGen > 0
+        `).catch(() => ({ recordset: [] }));
+        for (const row of gaR.recordset) {
+          const cn = String(row.cn || '').trim();
+          if (cn) mapaGeneArti.set(cn, Number(row.IdGrupoGen));
+        }
+      }
+
+      // Paso 4: aplicar herencia en memoria
+      let heredados = 0, revisar = 0;
+      for (const prod of productos) {
+        if (prod.codigo_gh !== null) continue;
+        const idg = mapaGeneArti.get(prod.codigo_nacional);
+        if (idg == null) continue;
+        if (mapeoUnivoco.has(idg)) {
+          const codConjunto = mapeoUnivoco.get(idg);
+          prod.codigo_gh            = codConjunto;
+          prod.grupo_homogeneo      = mapaGHNombre.get(codConjunto) || null;
+          prod.origen_gh            = 'heredado_farmatic';
+          prod.grupo_farmatic_origen = idg;
+          heredados++;
+        } else if (mapaGrupo.has(idg)) {
+          // El grupo existe pero es ambiguo
+          prod.origen_gh = 'revisar';
+          revisar++;
+        }
+      }
+      log.info(`GH heredado: ${heredados} CNs de GrupoFarmatic, ${revisar} sin resolver (revisar)`);
+    }
+  } catch (e) {
+    log.warn('GH herencia omitida (GeneArti no disponible o error):', e.message);
+  }
+
   return productos;
 }
 
@@ -817,6 +917,108 @@ async function fetchVentasAnuales(anio) {
     v.anio >= 2000 && v.anio <= anioActual + 1 &&
     /^\d{5,}$/.test(v.codigo_nacional)
   );
+}
+
+// ventas_paciente — una fila por línea de venta (no agregada por mes), con CIP del paciente
+// si está disponible. Alimenta el nuevo cálculo de fidelidad_marca y análisis por paciente
+// en Railway. Backfill de 24 meses en el primer sync; a partir de entonces, solo el
+// delta desde el último sync (o 30 días por defecto).
+async function fetchVentasPaciente(desde) {
+  const p   = await getPool();
+  const fac = await detectarFiltroFacturada(p);
+
+  const excl      = excludedVendors();
+  const exclClause = excl.length ? `AND v.XVend_IdVendedor NOT IN (${excl.join(',')})` : '';
+
+  // CIP: tabla LineaVentaCip puede no existir en todas las instalaciones — se resuelve de
+  // forma defensiva. Si no existe, se envía NULL sin fallar.
+  let joinCip = '', selCip = 'NULL AS cip';
+  try {
+    const tablasDisponibles = new Set((await tablasCandidatas(p, ['LineaVentaCip'])).map(r => r.name));
+    const nombreCipTabla = await resolverAtributoTabla({
+      entidad: 'LINEA_VENTA_CIP', atributo: 'tabla', candidatos: ['LineaVentaCip'],
+      tablasReales: tablasDisponibles,
+      descripcion: 'Tabla de Farmatic que almacena el CIP (código de identificación personal) del paciente para cada línea de venta, si existe.',
+    });
+    if (nombreCipTabla) {
+      const colsCipR = await p.request().query(
+        `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = '${nombreCipTabla}'`
+      );
+      const colsCip = new Set(colsCipR.recordset.map(c => String(c.COLUMN_NAME)));
+      const colCip = await resolverAtributoColumna({
+        entidad: 'LINEA_VENTA_CIP', atributo: 'cip', candidatos: ['CIP', 'Cip', 'IdCIP'],
+        columnasReales: colsCip,
+        descripcion: 'Columna de LineaVentaCip con el CIP (código individual del paciente) para esa línea de venta.',
+      });
+      const colCipIdVenta = await resolverAtributoColumna({
+        entidad: 'LINEA_VENTA_CIP', atributo: 'id_venta_fk', candidatos: ['IdVenta', 'XVen_IdVenta'],
+        columnasReales: colsCip,
+        descripcion: 'Columna de LineaVentaCip con el identificador de venta al que pertenece (FK hacia Venta).',
+      });
+      const colCipIdNLinea = await resolverAtributoColumna({
+        entidad: 'LINEA_VENTA_CIP', atributo: 'id_nlinea_fk', candidatos: ['IdNLinea', 'XLin_IdNLinea'],
+        columnasReales: colsCip,
+        descripcion: 'Columna de LineaVentaCip con el número de línea dentro de la venta (FK hacia LineaVenta).',
+      });
+      if (colCip && colCipIdVenta && colCipIdNLinea) {
+        joinCip = `LEFT JOIN ${nombreCipTabla} c ON c.${colCipIdVenta} = lv.IdVenta AND c.${colCipIdNLinea} = lv.IdNLinea`;
+        selCip  = `c.${colCip} AS cip`;
+      }
+    }
+  } catch (e) {
+    log.warn('fetchVentasPaciente: LineaVentaCip no disponible, CIP se enviará como NULL:', e.message);
+  }
+
+  const desdeDate = desde ? new Date(desde) : (() => { const d = new Date(); d.setDate(d.getDate() - 30); return d; })();
+  const desdeISO  = desdeDate.toISOString().slice(0, 10) + 'T00:00:00';
+
+  const result = await p.request()
+    .input('desde', sql.DateTime, desdeISO)
+    .query(`
+      SELECT
+        lv.IdVenta                           AS id_venta,
+        lv.IdNLinea                          AS id_nlinea,
+        v.FechaHora                          AS fecha_hora,
+        LTRIM(RTRIM(lv.Codigo))              AS cn,
+        lv.Cantidad                          AS uds,
+        lv.ImporteNeto                       AS importe,
+        v.XVend_IdVendedor                   AS vendedor_id,
+        v.XClie_IdCliente                    AS id_cliente,
+        ${selCip},
+        NULL                                 AS tipo_receta
+      FROM LineaVenta lv
+      INNER JOIN Venta v ON lv.IdVenta = v.IdVenta
+      ${joinCip}
+      WHERE v.FechaHora >= @desde
+        AND ${fac.filtro}
+        AND lv.Cantidad > 0
+        AND lv.Codigo IS NOT NULL
+        ${exclClause}
+    `).catch(err => { log.warn('fetchVentasPaciente falló:', err.message); return { recordset: [] }; });
+
+  const lineas = [];
+  for (const r of result.recordset) {
+    const cn = String(r.cn || '').trim();
+    if (!cn || !/^\d{5,}$/.test(cn)) continue;
+    const fechaHora = r.fecha_hora ? new Date(r.fecha_hora) : null;
+    if (!fechaHora || isNaN(fechaHora.getTime())) continue;
+    const uds = Number(r.uds);
+    if (isNaN(uds) || uds <= 0) continue;
+    lineas.push({
+      id_venta:    r.id_venta != null ? String(r.id_venta) : null,
+      id_nlinea:   r.id_nlinea != null ? Number(r.id_nlinea) : null,
+      fecha_hora:  fechaHora.toISOString(),
+      cn,
+      uds,
+      importe:     r.importe != null ? +Number(r.importe).toFixed(4) : null,
+      vendedor_id: r.vendedor_id != null ? Number(r.vendedor_id) : null,
+      id_cliente:  r.id_cliente != null ? String(r.id_cliente) : null,
+      cip:         r.cip        != null ? String(r.cip).trim()   : null,
+      tipo_receta: null,
+    });
+  }
+  log.info(`fetchVentasPaciente: ${lineas.length} líneas desde ${desdeISO.slice(0, 10)}`);
+  return lineas;
 }
 
 async function fetchRecepcionesRecientes(mesesAtras = 12) {
@@ -4392,6 +4594,7 @@ module.exports = {
   fetchProductos,
   fetchVentasAnuales,
   fetchVentasMensuales,
+  fetchVentasPaciente,
   ventanaMesesRecientes,
   fetchRecepcionesRecientes,
   fetchRecepcionesDetalle,

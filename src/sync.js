@@ -568,8 +568,10 @@ async function runSync(opts = {}) {
   // solo hace falta para pedidos recientes, no doce meses como arriba.
   let recepcionesDetalle = [];
   try {
-    recepcionesDetalle = await farmatic.fetchRecepcionesDetalle(45);
-    log.info(`✓ ${recepcionesDetalle.length} líneas de recepción leídas (últimos 45 días)`);
+    // Backfill inicial: 24 meses (730 días) la primera vez; 45 días en syncs normales.
+    const diasDetalle = backfillPendiente() ? 730 : 45;
+    recepcionesDetalle = await farmatic.fetchRecepcionesDetalle(diasDetalle);
+    log.info(`✓ ${recepcionesDetalle.length} líneas de recepción leídas (últimos ${diasDetalle} días)`);
   } catch (e) {
     log.warn('Recepciones (detalle) no disponibles:', e.message);
   }
@@ -609,6 +611,38 @@ async function runSync(opts = {}) {
     log.warn('Compras mensuales no disponibles:', e.message);
     step('compras-mensuales', 'Compras mensuales no disponibles', 'warn');
     comprasEnvioFallo = true;
+  }
+
+  // ventas_paciente — una fila por línea de venta con CIP. Se lee con una ventana determinada
+  // por backfill/último sync. Fire-and-forget en el envío.
+  let ventasPaciente = [];
+  try {
+    // Determinar el "desde": si hay backfill pendiente → 24 meses; si no, leer la fecha
+    // del último sync (last_sync_at de la config) menos 1 día, o 30 días por defecto.
+    let desdeVP;
+    if (backfillPendiente()) {
+      const d = new Date();
+      d.setMonth(d.getMonth() - 24);
+      desdeVP = d.toISOString();
+    } else {
+      try {
+        const cfg = await api.obtenerConfigSync();
+        if (cfg.last_sync_at) {
+          const d = new Date(cfg.last_sync_at);
+          d.setDate(d.getDate() - 1);
+          desdeVP = d.toISOString();
+        }
+      } catch { /* usa el fallback de 30 días */ }
+      if (!desdeVP) {
+        const d = new Date();
+        d.setDate(d.getDate() - 30);
+        desdeVP = d.toISOString();
+      }
+    }
+    ventasPaciente = await farmatic.fetchVentasPaciente(desdeVP);
+    log.info(`✓ Ventas paciente: ${ventasPaciente.length} líneas desde ${desdeVP.slice(0, 10)}`);
+  } catch (e) {
+    log.warn('Ventas paciente no disponibles:', e.message);
   }
 
   // Priority 1: 4DB (Cofares Conecta 4D) — most accurate, normalized to decimal in farmatic-client
@@ -840,6 +874,59 @@ async function runSync(opts = {}) {
     step('env-cat', 'Sin catálogo que enviar', 'warn');
   }
 
+  // stock_minmax_hist — diff local: solo se envían CNs donde StockMinimo o StockMaximo cambió.
+  // El estado anterior se guarda en disco (stock_minmax_last.json) para poder hacer el diff.
+  if (productos.length > 0) {
+    step('env-stock-minmax', 'Enviando historial de stock mín/máx…', 'running');
+    try {
+      const path = require('path');
+      const fs   = require('fs');
+      const minmaxPath = path.join(process.env.USERDATA_PATH || __dirname, 'stock_minmax_last.json');
+
+      // Cargar estado anterior
+      let estadoAnterior = {};
+      try {
+        estadoAnterior = JSON.parse(fs.readFileSync(minmaxPath, 'utf8'));
+      } catch { /* no existe todavía → primer sync */ }
+
+      const hoy = new Date().toISOString().slice(0, 10);
+      const cambios = [];
+      const estadoNuevo = {};
+
+      for (const prod of productos) {
+        const min = prod.stock_minimo_farmatic;
+        const max = prod.stock_maximo_farmatic;
+        if (min === null && max === null) continue;
+        const cn = prod.codigo_nacional;
+        estadoNuevo[cn] = { min, max };
+        const prev = estadoAnterior[cn];
+        if (!prev || prev.min !== min || prev.max !== max) {
+          cambios.push({ cn, stock_minimo: min, stock_maximo: max, fecha: hoy });
+        }
+      }
+
+      if (cambios.length > 0) {
+        const r = await api.enviarStockMinmaxHist(cambios, (lote, totalLotes) => {
+          step('env-stock-minmax', `Enviando stock mín/máx… (lote ${lote}/${totalLotes})`, 'running');
+        });
+        log.info(`✓ Stock mín/máx hist: ${r.upserts} cambios enviados`);
+        step('env-stock-minmax', `Stock mín/máx: ${cambios.length} cambios detectados, ${r.upserts} guardados`, r.errors > 0 ? 'warn' : 'ok');
+        // Guardar nuevo estado solo si el envío no fue todo errores
+        if (r.errors < cambios.length) {
+          try { fs.writeFileSync(minmaxPath, JSON.stringify(estadoNuevo)); } catch (e) { log.warn('No se pudo guardar stock_minmax_last.json:', e.message); }
+        }
+      } else {
+        log.info('Stock mín/máx hist: sin cambios respecto al último sync');
+        step('env-stock-minmax', 'Stock mín/máx: sin cambios', 'ok');
+        // Actualizar estado de todas formas (nuevos CNs con null→null no deben acumularse)
+        try { fs.writeFileSync(minmaxPath, JSON.stringify(estadoNuevo)); } catch { /* no crítico */ }
+      }
+    } catch (e) {
+      log.warn('Stock mín/máx hist omitido:', e.message);
+      step('env-stock-minmax', 'Stock mín/máx omitido: ' + e.message, 'warn');
+    }
+  }
+
   // ── PASO 6: Enviar ventas a NextFarma ───────────────────────────────
   if (todasVentas.length > 0) {
     step('env-ven', 'Enviando ventas a XestFarma…', 'running');
@@ -856,6 +943,21 @@ async function runSync(opts = {}) {
   } else {
     warn('Sin ventas que enviar — tablas Venta/LineaVenta no accesibles o vacías');
     step('env-ven', 'Sin ventas que enviar', 'warn');
+  }
+
+  // ventas_paciente — envío fire-and-forget, después del envío de ventas mensuales.
+  if (ventasPaciente.length > 0) {
+    step('env-ventas-paciente', 'Enviando ventas por paciente a XestFarma…', 'running');
+    try {
+      const r = await api.enviarVentasPaciente(ventasPaciente, (lote, totalLotes) => {
+        step('env-ventas-paciente', `Enviando ventas por paciente… (lote ${lote}/${totalLotes})`, 'running');
+      });
+      log.info(`✓ Ventas paciente: ${r.upserts} líneas procesadas`);
+      step('env-ventas-paciente', `Ventas paciente: ${r.upserts} líneas enviadas`, r.errors > 0 ? 'warn' : 'ok');
+    } catch (e) {
+      log.warn('Error enviando ventas paciente:', e.message);
+      step('env-ventas-paciente', 'Error enviando ventas paciente: ' + e.message, 'error');
+    }
   }
 
   // Backfill de ventas antiguas (ver BACKFILL_FLAG): se envían aparte de todasVentas para no alterar
