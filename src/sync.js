@@ -874,53 +874,19 @@ async function runSync(opts = {}) {
     step('env-cat', 'Sin catálogo que enviar', 'warn');
   }
 
-  // stock_minmax_hist — diff local: solo se envían CNs donde StockMinimo o StockMaximo cambió.
-  // El estado anterior se guarda en disco (stock_minmax_last.json) para poder hacer el diff.
+  // stock_minmax_hist — diff local via enviarCambiosStockMinmax() (compartida con ciclo ligero).
   if (productos.length > 0) {
     step('env-stock-minmax', 'Enviando historial de stock mín/máx…', 'running');
     try {
-      const path = require('path');
-      const fs   = require('fs');
-      const minmaxPath = path.join(process.env.USERDATA_PATH || __dirname, 'stock_minmax_last.json');
-
-      // Cargar estado anterior
-      let estadoAnterior = {};
-      try {
-        estadoAnterior = JSON.parse(fs.readFileSync(minmaxPath, 'utf8'));
-      } catch { /* no existe todavía → primer sync */ }
-
-      const hoy = new Date().toISOString().slice(0, 10);
-      const cambios = [];
-      const estadoNuevo = {};
-
-      for (const prod of productos) {
-        const min = prod.stock_minimo_farmatic;
-        const max = prod.stock_maximo_farmatic;
-        if (min === null && max === null) continue;
-        const cn = prod.codigo_nacional;
-        estadoNuevo[cn] = { min, max };
-        const prev = estadoAnterior[cn];
-        if (!prev || prev.min !== min || prev.max !== max) {
-          cambios.push({ cn, stock_minimo: min, stock_maximo: max, fecha: hoy });
-        }
-      }
-
-      if (cambios.length > 0) {
-        const r = await api.enviarStockMinmaxHist(cambios, (lote, totalLotes) => {
-          step('env-stock-minmax', `Enviando stock mín/máx… (lote ${lote}/${totalLotes})`, 'running');
-        });
-        log.info(`✓ Stock mín/máx hist: ${r.upserts} cambios enviados`);
-        step('env-stock-minmax', `Stock mín/máx: ${cambios.length} cambios detectados, ${r.upserts} guardados`, r.errors > 0 ? 'warn' : 'ok');
-        // Guardar nuevo estado solo si el envío no fue todo errores
-        if (r.errors < cambios.length) {
-          try { fs.writeFileSync(minmaxPath, JSON.stringify(estadoNuevo)); } catch (e) { log.warn('No se pudo guardar stock_minmax_last.json:', e.message); }
-        }
+      const nCambios = await enviarCambiosStockMinmax(productos);
+      if (nCambios > 0) {
+        step('env-stock-minmax', `Stock mín/máx: ${nCambios} cambios detectados y guardados`, 'ok');
       } else {
         log.info('Stock mín/máx hist: sin cambios respecto al último sync');
         step('env-stock-minmax', 'Stock mín/máx: sin cambios', 'ok');
-        // Actualizar estado de todas formas (nuevos CNs con null→null no deben acumularse)
-        try { fs.writeFileSync(minmaxPath, JSON.stringify(estadoNuevo)); } catch { /* no crítico */ }
       }
+      // Reset throttle del ciclo ligero para que no reenvíe lo que runSync ya cubrió
+      _stockMinmaxAt = Date.now();
     } catch (e) {
       log.warn('Stock mín/máx hist omitido:', e.message);
       step('env-stock-minmax', 'Stock mín/máx omitido: ' + e.message, 'warn');
@@ -954,6 +920,9 @@ async function runSync(opts = {}) {
       });
       log.info(`✓ Ventas paciente: ${r.upserts} líneas procesadas`);
       step('env-ventas-paciente', `Ventas paciente: ${r.upserts} líneas enviadas`, r.errors > 0 ? 'warn' : 'ok');
+      // Reset throttle + avanzar "desde" del ciclo ligero para no reenviar lo que runSync ya cubrió
+      _ventasPacienteAt = Date.now();
+      _ventasPacienteDesdeLigero = new Date().toISOString();
     } catch (e) {
       log.warn('Error enviando ventas paciente:', e.message);
       step('env-ventas-paciente', 'Error enviando ventas paciente: ' + e.message, 'error');
@@ -1718,6 +1687,93 @@ async function detectarCambiosListas() {
   } catch (e) { log.warn('Detección de cambios en listas de Publicitarios omitida:', e.message); }
 }
 
+// ── Helpers compartidos entre ciclo completo y ciclo ligero ──────────────────
+const path = require('path');
+const fs   = require('fs');
+
+function minmaxPath() {
+  return path.join(process.env.USERDATA_PATH || __dirname, 'stock_minmax_last.json');
+}
+
+// Calcula el diff de stock mín/máx respecto al estado guardado en disco,
+// envía solo los cambios y actualiza el archivo. Reutilizado por runSync y runLight.
+async function enviarCambiosStockMinmax(productos) {
+  let estadoAnterior = {};
+  try { estadoAnterior = JSON.parse(fs.readFileSync(minmaxPath(), 'utf8')); } catch { /* primer sync */ }
+  const hoy = new Date().toISOString().slice(0, 10);
+  const cambios = [];
+  const estadoNuevo = {};
+  for (const prod of productos) {
+    const min = prod.stock_minimo != null ? prod.stock_minimo : prod.stock_minimo_farmatic;
+    const max = prod.stock_maximo != null ? prod.stock_maximo : prod.stock_maximo_farmatic;
+    if (min === null && max === null) continue;
+    const cn = prod.cn ?? prod.codigo_nacional;
+    estadoNuevo[cn] = { min, max };
+    const prev = estadoAnterior[cn];
+    if (!prev || prev.min !== min || prev.max !== max) {
+      cambios.push({ cn, stock_minimo: min, stock_maximo: max, fecha: hoy });
+    }
+  }
+  if (cambios.length > 0) {
+    const r = await api.enviarStockMinmaxHist(cambios);
+    log.info(`✓ Stock mín/máx hist: ${r.upserts} cambios enviados (${cambios.length} detectados)`);
+    if (r.errors < cambios.length) {
+      try { fs.writeFileSync(minmaxPath(), JSON.stringify(estadoNuevo)); } catch (e) { log.warn('No se pudo guardar stock_minmax_last.json:', e.message); }
+    }
+  } else {
+    try { fs.writeFileSync(minmaxPath(), JSON.stringify(estadoNuevo)); } catch { /* no crítico */ }
+  }
+  return cambios.length;
+}
+
+// Throttle: cada función ligera solo corre cada N ms aunque runLight se llame cada minuto.
+let _ventasPacienteAt = 0;
+let _stockMinmaxAt    = 0;
+// "desde" persistente para ventas_paciente en ciclo ligero: arranca en "hace 2 min" y
+// avanza al mayor fecha_hora visto en el lote anterior. Así el ciclo ligero siempre pide
+// el incremento desde el último evento procesado, sin ventanas fijas solapadas.
+let _ventasPacienteDesdeLigero = null;
+
+async function sincronizarVentasPacienteLigero() {
+  // Cada 5 minutos máximo — es un SELECT incremental sobre LineaVenta+Venta, barato pero
+  // no trivial (join + filtro facturada) y no tiene sentido correr cada minuto.
+  if (Date.now() - _ventasPacienteAt < 5 * 60 * 1000) return;
+  _ventasPacienteAt = Date.now();
+  try {
+    if (!_ventasPacienteDesdeLigero) {
+      const d = new Date();
+      d.setMinutes(d.getMinutes() - 10); // primera vez: últimos 10 min
+      _ventasPacienteDesdeLigero = d.toISOString();
+    }
+    const lineas = await farmatic.fetchVentasPaciente(_ventasPacienteDesdeLigero);
+    if (lineas.length > 0) {
+      const r = await api.enviarVentasPaciente(lineas);
+      log.info(`✓ Ventas paciente (ligero): ${r.upserts} líneas desde ${_ventasPacienteDesdeLigero.slice(0, 16)}`);
+      // Avanzar "desde" al mayor fecha_hora visto para no reenviar en el próximo tick
+      const maxFecha = lineas.reduce((m, l) => l.fecha_hora > m ? l.fecha_hora : m, _ventasPacienteDesdeLigero);
+      _ventasPacienteDesdeLigero = maxFecha;
+    }
+  } catch (e) {
+    log.warn('Ventas paciente (ligero) omitidas:', e.message);
+  }
+}
+
+async function sincronizarStockMinmaxLigero() {
+  // Cada 5 minutos — es un SELECT simple sobre Articu (solo IdArticu+StockMinimo+StockMaximo)
+  // pero no tiene sentido hacerlo cada minuto cuando el stock rara vez cambia tan rápido.
+  if (Date.now() - _stockMinmaxAt < 5 * 60 * 1000) return;
+  _stockMinmaxAt = Date.now();
+  try {
+    const productos = await farmatic.fetchStockMinmax();
+    if (productos.length > 0) {
+      const nCambios = await enviarCambiosStockMinmax(productos);
+      if (nCambios > 0) log.info(`Stock mín/máx (ligero): ${nCambios} cambios detectados y enviados`);
+    }
+  } catch (e) {
+    log.warn('Stock mín/máx (ligero) omitido:', e.message);
+  }
+}
+
 let _mapeoEsquemaAt = 0;
 async function runLight() {
   await farmatic.getPool();
@@ -1729,6 +1785,8 @@ async function runLight() {
   await procesarColasPendientes(api, log, (m) => { avisos.push(m); log.warn('⚠ ' + m); });
   await detectarCambiosListas();
   await sincronizarListasLigero();
+  await sincronizarVentasPacienteLigero();
+  await sincronizarStockMinmaxLigero();
   return { avisos };
 }
 

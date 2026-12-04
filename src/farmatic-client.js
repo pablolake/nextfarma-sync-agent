@@ -4456,6 +4456,40 @@ async function fetchRGPDDistribucion() {
   }
 }
 
+// Stock mínimo/máximo de todos los artículos activos — versión ligera para el ciclo corto.
+// No hace joins ni resolución de esquema compleja: StockMinimo/StockMaximo son nombres fijos
+// en Farmatic (confirmado en fetchProductos). Si no existen, devuelve [].
+async function fetchStockMinmax() {
+  try {
+    const p = await getPool();
+    const colsR = await p.request().query(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'Articu'`
+    );
+    const cols = new Set(colsR.recordset.map(r => String(r.COLUMN_NAME)));
+    if (!cols.has('StockMinimo') && !cols.has('StockMaximo')) return [];
+    const selMin = cols.has('StockMinimo') ? 'a.StockMinimo' : 'NULL';
+    const selMax = cols.has('StockMaximo') ? 'a.StockMaximo' : 'NULL';
+    const result = await p.request().query(`
+      SELECT LTRIM(RTRIM(a.IdArticu)) AS cn,
+             ${selMin} AS stock_minimo,
+             ${selMax} AS stock_maximo
+      FROM Articu a
+      WHERE a.Baja = 0
+        AND (${selMin} IS NOT NULL OR ${selMax} IS NOT NULL)
+    `);
+    return result.recordset
+      .filter(r => r.cn && /^\d{5,}$/.test(String(r.cn).trim()))
+      .map(r => ({
+        cn:            String(r.cn).trim(),
+        stock_minimo:  r.stock_minimo  != null ? Math.round(Number(r.stock_minimo))  : null,
+        stock_maximo:  r.stock_maximo  != null ? Math.round(Number(r.stock_maximo))  : null,
+      }));
+  } catch (e) {
+    log.warn('fetchStockMinmax falló:', e.message);
+    return [];
+  }
+}
+
 // ── Reconciliación de bandas de precio como GrupoGenerico en Farmatic ───────────────────────
 // Escribe una banda = un GrupoGenerico en el rango 900001+ (nunca toca el rango del Consejo).
 // IdGrupoGen = 900000 + id_subfamilia × 10 + (tramo_idx + 1).
@@ -4646,6 +4680,7 @@ module.exports = {
   fetchRGPDDistribucion,
   runDiagnostic,
   sincronizarGruposFarmatic,
+  fetchStockMinmax,
   IVA_MEDICAMENTOS,
   RE,
   PVL_FACTOR,
