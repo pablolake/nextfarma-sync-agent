@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+
   <!-- HEADER -->
   <header>
     <div class="logo">
@@ -19,28 +20,12 @@
         <path d="M18.5 20l1 1 2-2" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
       <span class="logo-text">XestFarma <strong>Sync</strong></span>
-      <span id="app-version" style="font-size:10px;color:var(--t4,#888);margin-left:6px;font-family:var(--mono,monospace)"></span>
+      <span id="app-version"></span>
     </div>
-
-    <div class="header-status" id="header-status">
-      <span class="status-dot" id="status-dot"></span>
-      <span id="status-label">Iniciando…</span>
+    <div class="tenant-chip" id="tenant-chip" style="display:none">
+      <span id="tenant-name">—</span>
     </div>
   </header>
-
-  <!-- INFO BAR -->
-  <div class="info-bar" id="info-bar">
-    <span id="tenant-name">—</span>
-    <div class="info-bar-right">
-      <span id="last-sync-label">Sin sincronizar aún</span>
-      <button class="btn btn-sm btn-primary" id="btn-sync-now" onclick="syncNow()">
-        Sincronizar ahora
-      </button>
-      <button class="btn btn-sm btn-secondary" id="btn-cancel-sync" onclick="cancelSyncNow()" style="display:none">
-        Cancelar sync
-      </button>
-    </div>
-  </div>
 
   <!-- UPDATE BANNER -->
   <div class="update-banner" id="update-banner" style="display:none">
@@ -50,197 +35,94 @@
     </button>
   </div>
 
-  <!-- TABS -->
-  <nav class="tabs">
-    <button class="tab active" data-tab="estado" onclick="switchTab('estado')">Estado</button>
-    <button class="tab" data-tab="mostrador" onclick="switchTab('mostrador')">Mostrador</button>
-    <button class="tab" data-tab="config" onclick="switchTab('config')">Configuración</button>
-    <button class="tab" data-tab="wizard" onclick="switchTab('wizard')">
-      Asistente <span class="tab-badge" id="wizard-badge" style="display:none">!</span>
-    </button>
-    <button class="tab" data-tab="logs" onclick="switchTab('logs')">Registro</button>
-  </nav>
-
-  <!-- TAB: ESTADO -->
-  <section id="tab-estado" class="tab-content active">
-    <div class="cards">
-      <div class="card">
-        
-        <div class="card-body">
-          <div class="card-title">API XestFarma</div>
-          <div class="card-value" id="api-status">—</div>
-        </div>
-        <div class="card-badge" id="api-badge">—</div>
-      </div>
-      <div class="card">
-        
-        <div class="card-body">
-          <div class="card-title">Farmatic SQL Server</div>
-          <div class="card-value" id="db-status">—</div>
-        </div>
-        <div class="card-badge" id="db-badge">—</div>
-      </div>
-      <div class="card">
-        
-        <div class="card-body">
-          <div class="card-title">Servidor local (crónicos)</div>
-          <div class="card-value" id="local-status">localhost:3001</div>
-        </div>
-        <div class="card-badge" id="local-badge">—</div>
-      </div>
-      <div class="card">
-        
-        <div class="card-body">
-          <div class="card-title">Pacientes RGPD</div>
-          <div class="card-value" id="cronicos-status">—</div>
-        </div>
-        <div class="card-badge" id="cronicos-badge">—</div>
-      </div>
+  <!-- MAIN: pantalla por defecto cuando ya hay config -->
+  <main id="screen-main" class="screen" style="display:none">
+    <div class="main-status">
+      <div class="status-dot-big" id="main-dot"></div>
+      <div class="status-text" id="main-status-text">Sincronizando…</div>
+      <div class="status-sub" id="main-status-sub"></div>
     </div>
 
-    <!-- Progreso en tiempo real del sync -->
-    <div id="sync-progress-panel" style="display:none">
-      <div class="section-title">Progreso del sync</div>
-      <div id="sync-progress-list" class="sync-progress-list"></div>
-    </div>
-
-    <!-- Resumen último sync -->
-    <div id="sync-summary-panel" style="display:none">
-      <div class="section-title">Último sync</div>
-      <div class="sync-summary" id="sync-summary"></div>
-    </div>
-
-    <!-- Info RGPD -->
-    <div class="rgpd-info-wrap">
-      <button class="btn-más-info" onclick="toggleInfo('rgpd-info')">+ ¿Qué datos se envían a XestFarma?</button>
-      <div class="field-info" id="rgpd-info">
-        <div class="field-info-text">
-          <strong>Datos que SÍ se sincronizan a la nube:</strong><br>
-          · Catálogo de productos y precios<br>
-          · Ventas mensuales por CN y vendedor (sin identificar al paciente)<br>
-          · Favoritos de listas de Farmatic<br>
-          · Avisos de medicación de pacientes con <strong>consentimiento RGPD firmado</strong> (OpcRGPD=31) — solo nombre, teléfono y días restantes<br><br>
-          <strong>Datos que NUNCA salen del PC:</strong><br>
-          · Historial completo de pacientes<br>
-          · Datos de pacientes <em>sin</em> consentimiento firmado<br>
-          · Números de receta y dispensaciones nominales<br><br>
-          <strong>Base legal:</strong> Art. 6.1.a RGPD — consentimiento explícito del interesado (formulario firmado en la farmacia). Solo se envían alertas activas (medicación con &lt;7 días de stock), no el historial completo.
+    <div class="main-grid">
+      <div class="main-info">
+        <div class="info-row">
+          <span class="info-label">Última sync</span>
+          <span class="info-value" id="main-last-sync">—</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">Próxima sync</span>
+          <span class="info-value" id="main-next-sync">—</span>
         </div>
       </div>
     </div>
 
-    <div class="section-title">Sincronización automática</div>
-    <div class="sync-control">
-      <div class="sync-toggle-wrap">
-        <label class="toggle">
-          <input type="checkbox" id="toggle-sync" onchange="toggleSync(this.checked)">
-          <span class="toggle-slider"></span>
-        </label>
-        <span id="sync-toggle-label">Desactivada</span>
-      </div>
-      <div class="sync-info" id="sync-info">
-        <span id="next-sync-label"></span>
-      </div>
-    </div>
-  </section>
-
-  <!-- TAB: MOSTRADOR — consulta rápida por CN o nombre: qué Grupo Publicitario ocupa un
-       producto, sus alternativas ordenadas por margen y el semáforo de colores, para usar en
-       el mostrador de la farmacia junto a Farmatic ya abierto (sin pasar por el navegador). -->
-  <section id="tab-mostrador" class="tab-content">
-    <div class="form-section">
-      <div class="form-section-title">Buscar producto</div>
-      <div class="form-hint">Escribe un CN o un nombre de producto (mínimo 2 letras).</div>
-      <div class="mostrador-search-wrap">
-        <input type="text" class="input" id="mostrador-q" placeholder="CN o nombre de producto…"
-               oninput="mostradorOnInput()" onfocus="mostradorOnInput()"
-               onblur="setTimeout(() => { document.getElementById('mostrador-resultados').style.display = 'none' }, 150)"
-               autocomplete="off">
-        <div class="mostrador-resultados" id="mostrador-resultados" style="display:none"></div>
-      </div>
+    <div id="main-sync-progress" class="progress-wrap" style="display:none">
+      <div class="progress-label" id="progress-label">Trabajando…</div>
+      <div class="progress-bar"><div class="progress-bar-fill" id="progress-bar-fill"></div></div>
     </div>
 
-    <div id="mostrador-estado" class="form-hint" style="margin-top:8px"></div>
+    <div id="main-error" class="banner banner-error" style="display:none"></div>
 
-    <div id="mostrador-detalle" class="form-section" style="display:none; margin-top:14px">
-      <div class="mostrador-gp-header">
-        <div>
-          <div class="mostrador-gp-nombre" id="mostrador-gp-nombre">—</div>
-          <div class="form-hint" id="mostrador-gp-sub" style="margin-bottom:0"></div>
+    <div class="main-actions">
+      <button class="btn btn-primary btn-lg" id="btn-sync-now" onclick="syncNow()">Sincronizar ahora</button>
+      <button class="btn btn-secondary" onclick="openWizard()">Reconfigurar</button>
+      <button class="btn btn-ghost" onclick="openAdvanced()">Avanzado</button>
+    </div>
+
+    <div class="main-footer">
+      <span class="muted">Se queda en segundo plano al cerrar — icono junto al reloj.</span>
+    </div>
+  </main>
+
+  <!-- WIZARD: 3 pasos -->
+  <main id="screen-wizard" class="screen" style="display:none">
+    <div class="wizard">
+      <div class="wizard-steps">
+        <div class="wstep active" id="ws-1"><span class="wstep-num">1</span><span class="wstep-lbl">API Key</span></div>
+        <div class="wstep-line"></div>
+        <div class="wstep" id="ws-2"><span class="wstep-num">2</span><span class="wstep-lbl">Farmatic</span></div>
+        <div class="wstep-line"></div>
+        <div class="wstep" id="ws-3"><span class="wstep-num">3</span><span class="wstep-lbl">Opciones</span></div>
+      </div>
+
+      <!-- Paso 1: API Key -->
+      <section class="wpage active" id="wp-1">
+        <h2 class="wpage-title">Conecta tu farmacia</h2>
+        <p class="wpage-desc">Pega aquí la <strong>API Key</strong> que te enviamos por email cuando dimos de alta la farmacia.</p>
+        <div class="input-group">
+          <input type="password" id="cfg-apikey" class="input" placeholder="fxi_…" autocomplete="off" spellcheck="false">
+          <button class="btn btn-secondary" onclick="verifyApiKey()">Verificar</button>
         </div>
-      </div>
+        <div class="verify-result" id="api-verify-result"></div>
+        <div class="wpage-nav">
+          <span></span>
+          <button class="btn btn-primary btn-lg" id="btn-next-1" onclick="wizardGo(2)" disabled>Continuar →</button>
+        </div>
+      </section>
 
-      <div class="mostrador-legend" id="mostrador-legend">
-        <span><i class="mostrador-dot" style="background:var(--success)"></i> mejor margen que el favorito</span>
-        <span><i class="mostrador-dot" style="background:var(--warning)"></i> el favorito, cuando no es el mejor</span>
-        <span><i class="mostrador-dot" style="background:var(--muted)"></i> mejor margen que el más vendido</span>
-        <span>sin punto = no mejora ni al favorito ni al más vendido</span>
-      </div>
+      <!-- Paso 2: Farmatic -->
+      <section class="wpage" id="wp-2">
+        <h2 class="wpage-title">Conecta con Farmatic</h2>
+        <p class="wpage-desc">Necesitamos leer la base de datos de Farmatic. Los valores por defecto funcionan en la mayoría de instalaciones.</p>
 
-      <table class="mostrador-table">
-        <thead>
-          <tr>
-            <th></th><th>CN</th><th>Producto</th><th>Lab</th><th>PVP</th><th>Margen</th><th>Uds</th><th></th>
-          </tr>
-        </thead>
-        <tbody id="mostrador-tabla-body"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <!-- TAB: CONFIG -->
-  <section id="tab-config" class="tab-content">
-    <!-- API Key -->
-    <div class="form-section">
-      <div class="form-section-title">API Key</div>
-      <p class="form-hint">Tu clave de acceso, enviada por email al dar de alta la farmacia.</p>
-      <div class="input-row">
-        <input type="password" id="cfg-apikey" class="input" placeholder="fxi_…" autocomplete="off" spellcheck="false">
-        <button class="btn btn-secondary" onclick="verifyApiKey()">Verificar</button>
-      </div>
-      <div class="verify-result" id="api-verify-result"></div>
-    </div>
-
-    <!-- DB -->
-    <div class="form-section">
-      <div class="form-section-title">Conexión SQL Server (Farmatic)</div>
-      <p class="form-hint">Los valores por defecto funcionan en la mayoría de instalaciones. Usa "Más info" si necesitas verificar algún campo.</p>
-
-      <div class="cfg-field-block">
-        <div class="cfg-field-row">
+        <div class="form-grid">
           <div class="form-field">
-            <label>Servidor <span class="field-src">sys.connections · @@SERVERNAME</span></label>
+            <label>Servidor</label>
             <input type="text" id="cfg-db-server" class="input" placeholder="localhost">
           </div>
           <div class="form-field form-field-sm">
-            <label>Instancia <span class="field-src">SQL Server Services</span></label>
+            <label>Instancia</label>
             <input type="text" id="cfg-db-instance" class="input" placeholder="FARMATIC">
           </div>
           <div class="form-field form-field-sm">
-            <label>Puerto <span class="field-src">TCP/IP Properties</span></label>
+            <label>Puerto</label>
             <input type="number" id="cfg-db-port" class="input" placeholder="1433" min="1" max="65535">
           </div>
         </div>
-        <button class="btn-más-info" onclick="toggleInfo('info-servidor')">+ Más info</button>
-        <div class="field-info" id="info-servidor">
-          <div class="field-info-text">
-            <strong>Dónde encontrarlo:</strong> Inicio → <em>SQL Server Configuration Manager</em> → SQL Server Network Configuration → Protocols for FARMATIC → TCP/IP → pestaña IP Addresses → IPAll.<br>
-            <strong>Servidor:</strong> normalmente <code>localhost</code> o el nombre del PC.<br>
-            <strong>Instancia:</strong> el nombre entre paréntesis en "SQL Server (INSTANCIA)".<br>
-            <strong>Puerto:</strong> campo <em>TCP Port</em> (por defecto 1433, puede estar vacío si usa puerto dinámico).
-          </div>
-          <div class="sql-label">SQL para verificar:</div>
-          <pre class="sql-code">SELECT @@SERVERNAME AS servidor, @@SERVICENAME AS instancia,
-       local_tcp_port AS puerto
-FROM   sys.dm_exec_connections
-WHERE  session_id = @@SPID</pre>
-        </div>
-      </div>
 
-      <div class="cfg-field-block">
-        <div class="cfg-field-row">
+        <div class="form-grid">
           <div class="form-field">
-            <label>Usuario SQL <span class="field-src">sys.server_principals</span></label>
+            <label>Usuario SQL</label>
             <input type="text" id="cfg-db-user" class="input" placeholder="sa" autocomplete="off">
           </div>
           <div class="form-field">
@@ -248,300 +130,163 @@ WHERE  session_id = @@SPID</pre>
             <input type="password" id="cfg-db-password" class="input" autocomplete="new-password">
           </div>
         </div>
-        <button class="btn-más-info" onclick="toggleInfo('info-usuario')">+ Más info</button>
-        <div class="field-info" id="info-usuario">
-          <div class="field-info-text">
-            <strong>Usuario:</strong> normalmente <code>sa</code> (administrador de SQL Server).<br>
-            <strong>Contraseña:</strong> establecida durante la instalación de Farmatic. Prueba con <code>farmatic</code>, el nombre de la farmacia, o consulta a tu proveedor de Farmatic.<br>
-            Si no recuerdas la contraseña, tu proveedor de Farmatic puede restablecerla.
-          </div>
-          <div class="sql-label">SQL para verificar (con acceso Windows Authentication):</div>
-          <pre class="sql-code">SELECT name, type_desc, is_disabled
-FROM   sys.server_principals
-WHERE  type IN ('S','U') AND name NOT LIKE '##%'
-ORDER  BY name</pre>
-        </div>
-      </div>
 
-      <div class="cfg-field-block">
-        <div class="cfg-field-row">
+        <div class="form-grid">
           <div class="form-field">
-            <label>Base de datos Farmatic <span class="field-src">sys.databases</span></label>
+            <label>Base de datos Farmatic</label>
             <input type="text" id="cfg-db-name" class="input" placeholder="Farmatic">
           </div>
           <div class="form-field">
-            <label>Base de datos Consejo (BOT+) <span class="field-src">sys.databases</span></label>
+            <label>Base de datos Consejo (BOT+)</label>
             <input type="text" id="cfg-db-consejo" class="input" placeholder="Consejo">
           </div>
         </div>
-        <button class="btn-más-info" onclick="toggleInfo('info-bbdd')">+ Más info</button>
-        <div class="field-info" id="info-bbdd">
-          <div class="field-info-text">
-            <strong>Farmatic:</strong> nombre de la base de datos principal, normalmente <code>Farmatic</code>.<br>
-            <strong>Consejo (BOT+):</strong> base de datos del Consejo General de Farmacéuticos con grupos homogéneos y PVP menor. Normalmente <code>Consejo</code>. Si no existe, los grupos homogéneos no estarán disponibles pero el resto del sync funciona.
-          </div>
-          <div class="sql-label">SQL para verificar (lista todas las bases de datos disponibles):</div>
-          <pre class="sql-code">SELECT name, state_desc, recovery_model_desc
-FROM   sys.databases
-WHERE  name NOT IN ('master','tempdb','model','msdb')
-ORDER  BY name</pre>
-        </div>
-      </div>
 
-      <div class="form-actions">
-        <button class="btn btn-secondary" onclick="testDbConnection()">Probar conexión</button>
-        <div class="test-result" id="db-test-result"></div>
-      </div>
-    </div>
-
-    <!-- Sync options -->
-    <div class="form-section">
-      <div class="form-section-title">Opciones de sincronización</div>
-      <div class="form-grid">
-        <div class="form-field form-field-sm">
-          <label>Hora de la sincronización completa (0-23, hora de este PC)</label>
-          <input type="number" id="cfg-interval" class="input" value="0" min="0" max="23">
-        </div>
-      </div>
-      <label class="checkbox-label">
-        <input type="checkbox" id="cfg-autostart"> Iniciar con Windows
-      </label>
-      <label class="checkbox-label">
-        <input type="checkbox" id="cfg-autosync" checked> Sincronizar al arrancar
-      </label>
-    </div>
-
-    <div class="form-footer">
-      <button class="btn btn-primary btn-lg" onclick="saveConfig()">Guardar y aplicar</button>
-      <div class="save-result" id="save-result"></div>
-    </div>
-  </section>
-
-  <!-- TAB: WIZARD -->
-  <section id="tab-wizard" class="tab-content">
-    <div class="wizard-wrap">
-      <!-- Progress -->
-      <div class="wizard-steps">
-        <div class="wstep active" id="ws-0">
-          <span class="wstep-num">1</span>
-          <span class="wstep-lbl">Vendedores</span>
-        </div>
-        <div class="wstep-line"></div>
-        <div class="wstep" id="ws-1">
-          <span class="wstep-num">2</span>
-          <span class="wstep-lbl">Labs SC</span>
-        </div>
-        <div class="wstep-line"></div>
-        <div class="wstep" id="ws-2">
-          <span class="wstep-num">3</span>
-          <span class="wstep-lbl">RGPD</span>
-        </div>
-        <div class="wstep-line"></div>
-        <div class="wstep" id="ws-3">
-          <span class="wstep-num">4</span>
-          <span class="wstep-lbl">Tablas</span>
-        </div>
-        <div class="wstep-line"></div>
-        <div class="wstep" id="ws-4">
-          <span class="wstep-num">5</span>
-          <span class="wstep-lbl">Resumen</span>
-        </div>
-      </div>
-
-      <!-- Step 0: Vendedores -->
-      <div class="wpage active" id="wp-0">
-        <div class="wpage-title">Paso 1 de 5 — Vendedores a excluir</div>
-        <p class="wpage-desc">
-          Farmatic tiene un <strong>vendedor de sistema</strong> que registra ventas internas
-          (bajas de stock, autoconsumo…). Marca los que deben <em>excluirse</em> del análisis
-          de ventas del equipo.
-        </p>
-        <div class="wizard-loading" id="w0-loading">Cargando vendedores desde Farmatic…</div>
-        <div id="w0-error" class="wpage-error" style="display:none"></div>
-        <div id="w0-list" class="wcheck-list" style="display:none"></div>
-        <div class="wdiag-panel" id="wdiag-0">
-          <button class="wdiag-toggle" onclick="wizardDiag(0,'vendedores','¿No aparece el vendedor correcto?')">
-            ¿No aparece el vendedor correcto? — Consultar Farmatic
-          </button>
-          <div class="wdiag-body" id="wdiag-body-0" style="display:none"></div>
-        </div>
-        <div class="wizard-nav">
-          <span></span>
-          <button class="btn btn-primary" onclick="wizardNext(1)">Siguiente →</button>
-        </div>
-      </div>
-
-      <!-- Step 1: Labs SC -->
-      <div class="wpage" id="wp-1">
-        <div class="wpage-title">Paso 2 de 5 — Laboratorios de Selección de Genéricos</div>
-        <p class="wpage-desc">
-          Para calcular los rappels de SC necesitamos saber qué código de proveedor usa
-          tu Farmatic para CINFA, NORMON, KERN y TEVA. Selecciona el código de cada uno.
-        </p>
-        <div class="wizard-loading" id="w1-loading">Cargando laboratorios desde Farmatic…</div>
-        <div id="w1-error" class="wpage-error" style="display:none"></div>
-        <div id="w1-form" style="display:none">
-          <div class="wlab-grid">
-            <div class="wlab-row"><span class="wlab-name">CINFA</span>
-              <select id="wz-lab-cinfa" class="input wlab-sel"></select>
-            </div>
-            <div class="wlab-row"><span class="wlab-name">NORMON</span>
-              <select id="wz-lab-normon" class="input wlab-sel"></select>
-            </div>
-            <div class="wlab-row"><span class="wlab-name">KERN</span>
-              <select id="wz-lab-kern" class="input wlab-sel"></select>
-            </div>
-            <div class="wlab-row"><span class="wlab-name">TEVA</span>
-              <select id="wz-lab-teva" class="input wlab-sel"></select>
-            </div>
-          </div>
-          <div class="wlab-row" style="margin-top:10px">
-            <span class="wlab-name" style="font-size:11px;color:#8b949e">Labs secundarios<br><small>(códigos separados por coma)</small></span>
-            <input type="text" id="wz-lab-secundarios" class="input" placeholder="Ej: E0836,E0828" style="flex:1">
-          </div>
-          <div class="wsc-row">
-            <div class="form-field form-field-sm">
-              <label>Umbral SC (€/mes)</label>
-              <input type="number" id="wz-sc-umbral" class="input" value="2500" min="100" step="100">
-            </div>
-            <div class="form-field form-field-sm">
-              <label>% SC CINFA/NORMON</label>
-              <input type="number" id="wz-sc-cn" class="input" value="5" min="0" max="50" step="0.5">
-            </div>
-            <div class="form-field form-field-sm">
-              <label>% SC KERN/TEVA</label>
-              <input type="number" id="wz-sc-kt" class="input" value="10" min="0" max="50" step="0.5">
-            </div>
-          </div>
-        </div>
-        <div class="wdiag-panel" id="wdiag-1">
-          <button class="wdiag-toggle" onclick="wizardDiag(1,'laboratorios','¿No identificas el código de laboratorio?')">
-            ¿No identificas el código correcto? — Consultar Farmatic
-          </button>
-          <div class="wdiag-body" id="wdiag-body-1" style="display:none"></div>
-        </div>
-        <div class="wizard-nav">
-          <button class="btn btn-secondary" onclick="wizardNext(0)">← Anterior</button>
-          <button class="btn btn-primary" onclick="wizardNext(2)">Siguiente →</button>
-        </div>
-      </div>
-
-      <!-- Step 2: RGPD -->
-      <div class="wpage" id="wp-2">
-        <div class="wpage-title">Paso 3 de 5 — Consentimiento RGPD (Crónicos)</div>
-        <p class="wpage-desc">
-          El módulo de crónicos lee los pacientes con consentimiento RGPD activo.
-          Cada Farmatic puede usar un código distinto — abajo tienes todos los códigos
-          reales de tu base de datos con cuántos clientes tiene cada uno, para elegir con
-          seguridad en vez de confiar en un valor por defecto.
-        </p>
-        <div class="wdiag-panel" id="wdiag-3" style="margin-bottom:10px">
-          <button class="wdiag-toggle" onclick="wizardDiag(3,'rgpd_opciones','Ver todos los códigos RGPD')">
-            Códigos RGPD presentes en tu Farmatic
-          </button>
-          <div class="wdiag-body" id="wdiag-body-3" style="display:none"></div>
-        </div>
-        <div id="w3-rgpd-warning" style="display:none;margin-bottom:10px;padding:8px 10px;border-radius:4px;background:rgba(227,150,74,0.12);color:#e3964a;font-size:12px"></div>
-        <div id="w3-form">
-          <div class="wlab-row" style="margin-top:8px">
-            <span class="wlab-name">Código OpcRGPD</span>
-            <input type="number" id="wz-rgpd-opcion" class="input" value="31" min="1" style="width:100px">
-          </div>
-          <div id="w3-rgpd-check" style="margin-top:12px;font-size:12px;color:#8b949e">
-            <button class="btn btn-secondary" onclick="wizardVerifyRGPD()" style="font-size:11px;padding:4px 10px">Verificar contra Farmatic</button>
-            <span id="w3-rgpd-result" style="margin-left:10px"></span>
-          </div>
-        </div>
-        <div class="wizard-nav">
-          <button class="btn btn-secondary" onclick="wizardNext(1)">← Anterior</button>
-          <button class="btn btn-primary" onclick="wizardNext(3)">Siguiente →</button>
-        </div>
-      </div>
-
-      <!-- Step 3: Verificación de tablas -->
-      <div class="wpage" id="wp-3">
-        <div class="wpage-title">Paso 4 de 5 — Verificación de tablas</div>
-        <p class="wpage-desc">
-          Comprueba que las tablas principales de Farmatic son accesibles y tienen datos.
-          Usa los botones para consultar cada área directamente contra tu base de datos.
-        </p>
-
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-          <button class="btn btn-secondary btn-sm" onclick="wizardDiagAll()">Verificar todo de una vez</button>
+        <button class="btn-link" onclick="toggleInfo('info-sql')">¿No sabes qué poner aquí?</button>
+        <div class="info-box" id="info-sql" style="display:none">
+          <strong>Servidor:</strong> normalmente <code>localhost</code>.<br>
+          <strong>Instancia:</strong> lo verás en SQL Server Configuration Manager (habitualmente <code>FARMATIC</code>).<br>
+          <strong>Usuario:</strong> suele ser <code>sa</code>.<br>
+          <strong>Contraseña:</strong> establecida al instalar Farmatic. Consulta a tu proveedor si no la tienes.
         </div>
 
-        <!-- Ventas -->
-        <div class="wdiag-panel" id="wdiag-4a">
-          <button class="wdiag-toggle" onclick="wizardDiag('4a','ventas_recientes','Ventas últimos 30 días')">
-            Ventas — ¿Se están leyendo tickets por vendedor?
-          </button>
-          <div class="wdiag-body" id="wdiag-body-4a" style="display:none"></div>
+        <div class="form-actions">
+          <button class="btn btn-secondary" onclick="testDbConnection()">Probar conexión</button>
+          <div class="test-result" id="db-test-result"></div>
         </div>
 
-        <!-- Encargos -->
-        <div class="wdiag-panel" id="wdiag-4b">
-          <button class="wdiag-toggle" onclick="wizardDiag('4b','encargos_activos','Encargos activos en Farmatic')">
-            Encargos — Pedidos pendientes de recogida (Tareas en XestFarma)
-          </button>
-          <div class="wdiag-body" id="wdiag-body-4b" style="display:none"></div>
+        <div class="wpage-nav">
+          <button class="btn btn-ghost" onclick="wizardGo(1)">← Atrás</button>
+          <button class="btn btn-primary btn-lg" id="btn-next-2" onclick="wizardGo(3)" disabled>Continuar →</button>
         </div>
+      </section>
 
-        <!-- Recepciones -->
-        <div class="wdiag-panel" id="wdiag-4c">
-          <button class="wdiag-toggle" onclick="wizardDiag('4c','recepciones_recientes','Últimas recepciones')">
-            Recepciones — Albaranes de compra recientes (precios reales)
-          </button>
-          <div class="wdiag-body" id="wdiag-body-4c" style="display:none"></div>
-        </div>
+      <!-- Paso 3: Opciones -->
+      <section class="wpage" id="wp-3">
+        <h2 class="wpage-title">Opciones básicas</h2>
+        <p class="wpage-desc">Puedes cambiarlas en cualquier momento desde "Reconfigurar".</p>
 
-        <!-- Grupos homogéneos / Consejo -->
-        <div class="wdiag-panel" id="wdiag-4d">
-          <button class="wdiag-toggle" onclick="wizardDiag('4d','grupos_homogeneos','Grupos homogéneos del Consejo')">
-            Base Consejo — Grupos homogéneos disponibles para mapeo de genéricos
-          </button>
-          <div class="wdiag-body" id="wdiag-body-4d" style="display:none"></div>
-        </div>
-
-        <div class="wizard-nav">
-          <button class="btn btn-secondary" onclick="wizardNext(2)">← Anterior</button>
-          <button class="btn btn-primary" onclick="wizardNext(4)">Siguiente →</button>
-        </div>
-      </div>
-
-      <!-- Step 4: Summary -->
-      <div class="wpage" id="wp-4">
-        <div class="wpage-title">Paso 5 de 5 — Resumen</div>
-        <div id="wizard-summary" class="wizard-summary"></div>
-        <div class="wizard-nav">
-          <button class="btn btn-secondary" onclick="wizardNext(2)">← Modificar</button>
-          <button class="btn btn-primary btn-lg" onclick="wizardFinish()">Guardar configuración</button>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- TAB: LOGS -->
-  <section id="tab-logs" class="tab-content">
-    <div class="log-toolbar">
-      <div class="log-filters">
-        <button class="log-filter active" data-filter="all"    onclick="setLogFilter('all')">Todos</button>
-        <button class="log-filter"        data-filter="warn"   onclick="setLogFilter('warn')">Avisos</button>
-        <button class="log-filter"        data-filter="error"  onclick="setLogFilter('error')">Errores</button>
-        <button class="log-filter"        data-filter="cronicos" onclick="setLogFilter('cronicos')">Cronicos</button>
-      </div>
-      <div style="display:flex;gap:8px;align-items:center">
-        <label class="checkbox-label small">
-          <input type="checkbox" id="log-autoscroll" checked> Auto-scroll
+        <label class="toggle-row">
+          <span>
+            <span class="toggle-title">Sincronización automática</span>
+            <span class="toggle-desc">Mantiene los datos al día sin que tengas que hacer nada.</span>
+          </span>
+          <input type="checkbox" id="cfg-autosync" checked class="toggle-input">
         </label>
-        <label class="checkbox-label small" title="Muestra mensajes DEBUG del motor de sync">
-          <input type="checkbox" id="log-debug" onchange="setDebugMode(this.checked)"> Debug
+
+        <label class="toggle-row">
+          <span>
+            <span class="toggle-title">Iniciar con Windows</span>
+            <span class="toggle-desc">El sync arranca solo al encender el PC.</span>
+          </span>
+          <input type="checkbox" id="cfg-autostart" checked class="toggle-input">
         </label>
-        <button class="btn btn-sm btn-ghost" onclick="clearLogs()">Limpiar</button>
-        <button class="btn btn-sm btn-ghost" onclick="openLogsFolder()">Carpeta</button>
-      </div>
+
+        <div class="form-field form-field-sm" style="margin-top:14px">
+          <label>Hora de la sincronización completa</label>
+          <input type="number" id="cfg-interval" class="input" value="0" min="0" max="23" style="width:90px">
+          <span class="muted" style="margin-left:8px">(0–23, hora local). Durante esta hora se sincroniza todo. El resto del día solo se procesan cambios ligeros.</span>
+        </div>
+
+        <div class="wpage-nav">
+          <button class="btn btn-ghost" onclick="wizardGo(2)">← Atrás</button>
+          <button class="btn btn-primary btn-lg" id="btn-finish" onclick="wizardFinish()">Guardar y empezar</button>
+        </div>
+      </section>
     </div>
-    <div class="log-container" id="log-container"></div>
-  </section>
+  </main>
+
+  <!-- ADVANCED: config técnica opcional (vendedores/labs/RGPD/tablas) -->
+  <main id="screen-advanced" class="screen" style="display:none">
+    <div class="adv-header">
+      <h2>Configuración avanzada</h2>
+      <button class="btn btn-ghost" onclick="closeAdvanced()">← Volver</button>
+    </div>
+    <p class="muted">No es obligatoria — el sync funciona sin tocarla, pero afina los análisis.</p>
+
+    <div class="adv-cards">
+      <button class="adv-card" onclick="openAdvSection('vendors')">
+        <div class="adv-card-title">Vendedores a excluir</div>
+        <div class="adv-card-desc">Oculta el vendedor interno de Farmatic de los análisis de equipo.</div>
+      </button>
+      <button class="adv-card" onclick="openAdvSection('labs')">
+        <div class="adv-card-title">Labs SC</div>
+        <div class="adv-card-desc">Códigos de CINFA/NORMON/KERN/TEVA para calcular rappels de Selección Comercial.</div>
+      </button>
+      <button class="adv-card" onclick="openAdvSection('rgpd')">
+        <div class="adv-card-title">Consentimiento RGPD</div>
+        <div class="adv-card-desc">Código OpcRGPD usado por Farmatic para marcar pacientes consentidos (crónicos).</div>
+      </button>
+      <button class="adv-card" onclick="openAdvSection('tables')">
+        <div class="adv-card-title">Verificar tablas Farmatic</div>
+        <div class="adv-card-desc">Diagnóstico rápido de ventas, encargos, recepciones y grupos homogéneos.</div>
+      </button>
+    </div>
+
+    <!-- Vendors section -->
+    <section class="adv-section" id="adv-vendors" style="display:none">
+      <h3>Vendedores a excluir</h3>
+      <div class="muted" id="adv-vendors-loading">Cargando…</div>
+      <div id="adv-vendors-list" class="adv-check-list" style="display:none"></div>
+      <div class="adv-actions">
+        <button class="btn btn-ghost" onclick="closeAdvSection()">Cancelar</button>
+        <button class="btn btn-primary" onclick="saveAdvVendors()">Guardar</button>
+      </div>
+    </section>
+
+    <!-- Labs section -->
+    <section class="adv-section" id="adv-labs" style="display:none">
+      <h3>Laboratorios SC</h3>
+      <div class="muted" id="adv-labs-loading">Cargando…</div>
+      <div id="adv-labs-form" style="display:none">
+        <div class="form-grid">
+          <div class="form-field"><label>CINFA</label><select id="adv-lab-cinfa" class="input"></select></div>
+          <div class="form-field"><label>NORMON</label><select id="adv-lab-normon" class="input"></select></div>
+          <div class="form-field"><label>KERN</label><select id="adv-lab-kern" class="input"></select></div>
+          <div class="form-field"><label>TEVA</label><select id="adv-lab-teva" class="input"></select></div>
+        </div>
+        <div class="form-field">
+          <label>Labs secundarios <span class="muted">(códigos separados por coma)</span></label>
+          <input type="text" id="adv-lab-secundarios" class="input" placeholder="Ej: E0836,E0828">
+        </div>
+        <div class="form-grid">
+          <div class="form-field form-field-sm"><label>Umbral SC (€/mes)</label><input type="number" id="adv-sc-umbral" class="input" value="2500" min="100" step="100"></div>
+          <div class="form-field form-field-sm"><label>% SC CINFA/NORMON</label><input type="number" id="adv-sc-cn" class="input" value="5" min="0" max="50" step="0.5"></div>
+          <div class="form-field form-field-sm"><label>% SC KERN/TEVA</label><input type="number" id="adv-sc-kt" class="input" value="10" min="0" max="50" step="0.5"></div>
+        </div>
+      </div>
+      <div class="adv-actions">
+        <button class="btn btn-ghost" onclick="closeAdvSection()">Cancelar</button>
+        <button class="btn btn-primary" onclick="saveAdvLabs()">Guardar</button>
+      </div>
+    </section>
+
+    <!-- RGPD section -->
+    <section class="adv-section" id="adv-rgpd" style="display:none">
+      <h3>Consentimiento RGPD</h3>
+      <p class="muted">El código <code>OpcRGPD</code> identifica en Farmatic a los pacientes que han firmado el consentimiento (necesario para el módulo de crónicos). Por defecto suele ser 31.</p>
+      <div class="form-field form-field-sm">
+        <label>Código OpcRGPD</label>
+        <input type="number" id="adv-rgpd" class="input" value="31" min="1" style="width:100px">
+        <button class="btn btn-sm btn-secondary" onclick="verifyAdvRGPD()" style="margin-left:8px">Verificar</button>
+        <span id="adv-rgpd-result" style="margin-left:8px"></span>
+      </div>
+      <div class="adv-actions">
+        <button class="btn btn-ghost" onclick="closeAdvSection()">Cancelar</button>
+        <button class="btn btn-primary" onclick="saveAdvRGPD()">Guardar</button>
+      </div>
+    </section>
+
+    <!-- Tables diagnostic section -->
+    <section class="adv-section" id="adv-tables" style="display:none">
+      <h3>Verificar tablas de Farmatic</h3>
+      <p class="muted">Pulsa cada tabla para ver una muestra de datos. Solo lectura, no modifica nada.</p>
+      <div id="adv-diag-list" class="adv-diag-list"></div>
+      <div class="adv-actions">
+        <button class="btn btn-ghost" onclick="closeAdvSection()">Volver</button>
+      </div>
+    </section>
+  </main>
 
   <script src="app.js"></script>
 </body>

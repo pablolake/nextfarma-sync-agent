@@ -107,9 +107,14 @@ async function runSyncOnce() {
   tray?.setToolTip('XestFarma Sync · sincronizando…');
   try {
     const { runSync } = require('../src/sync');
+    const remoteLogger = require('../src/remote-logger');
     lastSyncResults = await runSync({
-      onStep: (stepData) => send('sync-step', stepData),
+      onStep: (stepData) => {
+        remoteLogger.setCurrentStep(stepData.key);
+        send('sync-step', stepData);
+      },
     });
+    remoteLogger.setCurrentStep(null);
     // Si este ciclo creó listas de categoría y/o de color en Farmatic (ver sync.js), se
     // persisten en la config local para que getCategoriaLista()/getListaCategoria() las
     // reconozcan desde ya, sin reiniciar la app — y para que un reinicio no las vuelva a
@@ -258,6 +263,7 @@ function startServicesIfConfigured(cfg) {
     const log = require('../src/logger');
     log.emitter.on('log', (entry) => send('log', entry));
   }
+  try { require('../src/remote-logger').start(); } catch {}
   startLocalServerIfNeeded();
 }
 
@@ -336,35 +342,6 @@ ipcMain.handle('cancel-sync', () => {
   return { ok: true };
 });
 
-// Mostrador — consulta rápida por CN o nombre de producto para el personal en el mostrador de
-// la farmacia (junto a Farmatic ya abierto), sin pasar por el navegador. Usa la MISMA
-// X-API-Key que ya tiene configurada el sync (process.env.API_KEY, puesta al arrancar la app
-// desde la config guardada) contra /api/sync/publicitarios/... en Railway — el tenant lo
-// resuelve el backend desde la propia clave, esta app nunca necesita conocer ni guardar un
-// tenantId. La renderer no puede hacer fetch directo (CSP connect-src solo permite
-// 'self'/localhost:3001), por eso pasa por IPC igual que el resto de llamadas a la API.
-ipcMain.handle('mostrador-buscar', async (_, q) => {
-  if (!process.env.API_KEY) return { ok: false, error: 'Configura primero la API Key en Configuración' };
-  try {
-    const api = require('../src/api-client');
-    const resultados = await api.request(`/api/sync/publicitarios/mostrador/buscar?q=${encodeURIComponent(q || '')}`);
-    return { ok: true, resultados };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-});
-
-ipcMain.handle('mostrador-gp', async (_, cn) => {
-  if (!process.env.API_KEY) return { ok: false, error: 'Configura primero la API Key en Configuración' };
-  try {
-    const api = require('../src/api-client');
-    const gps = await api.request(`/api/sync/publicitarios/gps?cn=${encodeURIComponent(cn)}`);
-    return { ok: true, gp: gps[0] || null };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-});
-
 ipcMain.handle('get-status', () => ({
   isSyncing,
   lastSyncAt,
@@ -373,38 +350,6 @@ ipcMain.handle('get-status', () => ({
   lastSyncResults,
   version: app.getVersion(),
 }));
-
-ipcMain.handle('get-cronicos-stats', () => {
-  const dbPath = process.env.USERDATA_PATH
-    ? path.join(process.env.USERDATA_PATH, 'cronicos.db')
-    : path.join(__dirname, '..', 'src', 'cronicos.db');
-  try {
-    const Database = require('better-sqlite3');
-    const db = new Database(dbPath, { readonly: true });
-    const total       = db.prepare('SELECT COUNT(*) AS n FROM cronicos').get()?.n || 0;
-    const consentidos = db.prepare('SELECT COUNT(*) AS n FROM cronicos WHERE consentimiento=1').get()?.n || 0;
-    const pendientes  = db.prepare(`
-      SELECT COUNT(DISTINCT id_farmatic) AS n FROM cronicos_medicacion
-      WHERE aviso_enviado=0
-        AND julianday(fecha_estimada_salida) - julianday('now') <= 7
-        AND julianday(fecha_estimada_salida) - julianday('now') >= -3
-    `).get()?.n || 0;
-    db.close();
-    return { ok: true, total, consentidos, pendientes };
-  } catch {
-    return { ok: false, total: 0, consentidos: 0, pendientes: 0 };
-  }
-});
-
-ipcMain.handle('open-logs-folder', () => {
-  shell.openPath(app.getPath('userData'));
-});
-
-ipcMain.handle('set-log-level', (_, level) => {
-  const valid = ['debug', 'info', 'warn', 'error'];
-  if (valid.includes(level)) process.env.LOG_LEVEL = level;
-  return { ok: true, level: process.env.LOG_LEVEL };
-});
 
 // ── Wizard IPC ────────────────────────────────────────────────────────────────
 ipcMain.handle('wizard-get-vendors', async () => {
@@ -425,25 +370,6 @@ ipcMain.handle('wizard-get-labs', async () => {
   }
 });
 
-ipcMain.handle('wizard-get-lists', async () => {
-  try {
-    const farmatic = require('../src/farmatic-client');
-    const data = await farmatic.fetchListasWizard();
-    // Detección por nombre DESACTIVADA (06/09/2026, decisión explícita del titular tras un
-    // caso real: en Auxi Marbella coincidió por nombre con una lista real de la farmacia
-    // ("medicamentos caros") que no tenía nada que ver, y quedó guardada sin que nadie lo
-    // notara — la sugerencia se acepta con un solo clic y el operador del asistente no
-    // siempre conoce a fondo cómo organiza esa farmacia sus listas. A partir de ahora cada
-    // farmacia nueva parte de cero: todas las categorías empiezan en "— Sin asignar —" y, si
-    // se dejan así, el sync crea sus propias listas dedicadas (ver sembrarFavoritosReales/
-    // reconciliarFavoritosColor en farmatic-client.js, gateadas por farmatic_autocrear_listas)
-    // en vez de arriesgarse a reutilizar una lista real ajena por coincidencia de texto.
-    return { ok: true, data, detectadas: {} };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-});
-
 ipcMain.handle('wizard-run-diagnostic', async (_, key) => {
   try {
     const farmatic = require('../src/farmatic-client');
@@ -459,15 +385,6 @@ ipcMain.handle('wizard-verify-rgpd', async (_, opcion) => {
     const farmatic = require('../src/farmatic-client');
     const count = await farmatic.fetchRGPDCount(opcion);
     return { ok: true, count };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-});
-
-ipcMain.handle('wizard-suggest-lists', async (_, listas, categorias) => {
-  try {
-    const api = require('../src/api-client');
-    return await api.sugerirListas(listas, categorias);
   } catch (err) {
     return { ok: false, error: err.message };
   }
@@ -681,6 +598,7 @@ app.whenReady().then(() => {
 app.on('before-quit', async () => {
   isQuitting = true;
   stopAutoSync();
+  try { require('../src/remote-logger').stop(); } catch {}
   try {
     const farmatic = require('../src/farmatic-client');
     await farmatic.closePool();
