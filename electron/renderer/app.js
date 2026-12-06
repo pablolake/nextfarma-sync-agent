@@ -458,6 +458,25 @@ async function mostradorDescargar() {
   }
 }
 
+async function mostradorDesplegar() {
+  const btn = document.getElementById('btn-mostrador-share');
+  btn.disabled = true;
+  showResult('mostrador-share-result', 'Desplegando a C:\\XF Mostrador…', 'warn');
+  try {
+    const r = await window.sync.mostradorDesplegar();
+    if (!r.ok) throw new Error(r.error || 'Error desconocido');
+    showResult('mostrador-share-result',
+      `✓ Desplegado en ${r.carpeta}\n` +
+      `.exe (${(r.bytes/1024/1024).toFixed(1)} MB) + config.json\n\n` +
+      `Ahora comparte esa carpeta como "XF Mostrador" para que los puestos la vean como \\\\${r.hostname}\\XF Mostrador`,
+      'ok');
+  } catch (e) {
+    showResult('mostrador-share-result', '✗ ' + (e.message || e), 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function mostradorCopiarConfig() {
   const texto = document.getElementById('mostrador-config-json').textContent;
   try {

@@ -313,7 +313,7 @@
         <button class="btn btn-secondary" onclick="mostradorDescargar()">Descargar instalador</button>
       </div>
 
-      <div class="form-section">
+      <div class="form-section" style="margin-bottom:12px">
         <div class="form-section-title">3. Config para los puestos</div>
         <p class="form-hint">
           Copia este JSON al portapapeles y pégalo en <code>%APPDATA%\XF Mostrador\config.json</code>
@@ -321,6 +321,18 @@
         </p>
         <pre class="info-box" id="mostrador-config-json" style="max-height:220px; overflow:auto; font-family:var(--mono); font-size:11px">— Prepara el servidor primero —</pre>
         <button class="btn btn-sm btn-secondary" onclick="mostradorCopiarConfig()" id="btn-mostrador-copy" disabled>Copiar</button>
+      </div>
+
+      <div class="form-section">
+        <div class="form-section-title">4. Desplegar al share (opcional)</div>
+        <p class="form-hint">
+          Crea <code>C:\XF Mostrador\</code> en este PC y copia el instalador + <code>config.json</code>.
+          Comparte esa carpeta como <strong>XF Mostrador</strong> (menú contextual → Propiedades → Compartir)
+          y los puestos auto-actualizarán desde <code>\\HOSTNAME\XF Mostrador</code> sin tener que copiar
+          el .exe a mano cada vez.
+        </p>
+        <button class="btn btn-secondary" onclick="mostradorDesplegar()" id="btn-mostrador-share">Desplegar a C:\XF Mostrador</button>
+        <div class="test-result" id="mostrador-share-result"></div>
       </div>
 
       <div class="adv-actions">

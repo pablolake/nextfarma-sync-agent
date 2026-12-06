@@ -492,6 +492,39 @@ ipcMain.handle('mostrador-descargar', async () => {
   }
 });
 
+// Despliega el .exe y el config.json a C:\XF Mostrador para que los puestos auto-actualicen
+// desde ahí vía SMB (\\<HOSTNAME>\XF Mostrador). El titular comparte esa carpeta manualmente
+// una vez (crear SMB share requiere elevación que Electron no tiene por defecto).
+ipcMain.handle('mostrador-desplegar', async () => {
+  try {
+    if (!process.env.API_KEY || !process.env.API_BASE_URL) return { ok: false, error: 'Falta API Key' };
+    const xf = require('../src/xf-mostrador');
+    const cfg = store.get('config', {});
+    if (!cfg.xfMostradorSetupDone) return { ok: false, error: 'Prepara el servidor primero (paso 1)' };
+    const base = process.env.API_BASE_URL.replace(/\/$/, '');
+    // 1. Baja el .exe
+    const r1 = await fetch(base + '/api/download/xf-mostrador-installer', {
+      headers: { 'X-API-Key': process.env.API_KEY },
+    });
+    if (!r1.ok) return { ok: false, error: `Backend: ${r1.status}` };
+    const { url } = await r1.json();
+    if (!url) return { ok: false, error: 'Backend no devolvió URL' };
+    const r2 = await fetch(url);
+    if (!r2.ok) return { ok: false, error: `Descarga: ${r2.status}` };
+    const buf = Buffer.from(await r2.arrayBuffer());
+    // 2. Crea la carpeta y escribe .exe + config.json
+    const carpeta = path.join('C:\\', 'XF Mostrador');
+    require('fs').mkdirSync(carpeta, { recursive: true });
+    require('fs').writeFileSync(path.join(carpeta, 'XF-Mostrador-setup.exe'), buf);
+    const configPuesto = xf.generarConfigPuesto(store);
+    require('fs').writeFileSync(path.join(carpeta, 'config.json'), JSON.stringify(configPuesto, null, 2), 'utf8');
+    shell.openPath(carpeta);
+    return { ok: true, carpeta, hostname: process.env.COMPUTERNAME || require('os').hostname(), bytes: buf.length };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
 // ── Auto-updater ──────────────────────────────────────────────────────────────
 function setupAutoUpdater() {
   if (!app.isPackaged) return;

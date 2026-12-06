@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('sync', {
   mostradorInfo:       ()        => ipcRenderer.invoke('mostrador-info'),
   mostradorPreparar:   ()        => ipcRenderer.invoke('mostrador-preparar'),
   mostradorDescargar:  ()        => ipcRenderer.invoke('mostrador-descargar'),
+  mostradorDesplegar:  ()        => ipcRenderer.invoke('mostrador-desplegar'),
 
   onSyncStatus:       (cb) => { ipcRenderer.on('sync-status',      (_, d) => cb(d)); },
   onSyncEnabled:      (cb) => { ipcRenderer.on('sync-enabled',     (_, d) => cb(d)); },
