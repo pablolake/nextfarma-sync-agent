@@ -662,7 +662,17 @@ async function runSync(opts = {}) {
         const d = map4DB.get(prod.codigo_nacional);
         if (d) {
           if (d.dto_pct > 0) { prod.dto = d.dto_pct; prod.dto_origen = '4db'; }
-          prod.pvl             = d.pvl_4db || prod.pvl;
+          // 06/12/2026: _4DB_CAT_CatalogoArt.pvl a veces trae valores absurdos (precios
+          // hospitalarios de caja grande, referencias dentales, etc.) muy superiores al PVP
+          // retail — p.ej. CN 22793 Fisiologico Baxter 100ml con pvl=339.99 vs pvp=1.33
+          // (ratio 255x). Un pvl > pvp es físicamente imposible y dispara mu=-350€ y pérdidas
+          // enormes falsas en las tablas. Si 4DB da pvl > pvp, se descarta y se mantiene el
+          // pvl calculado por fórmula (pvp×0.6406) que es correcto para producto retail.
+          if (d.pvl_4db != null && prod.pvp != null && d.pvl_4db > prod.pvp) {
+            log.warn(`pvl_4db descartado por absurdo CN=${prod.codigo_nacional} pvl=${d.pvl_4db} pvp=${prod.pvp}`);
+          } else {
+            prod.pvl           = d.pvl_4db || prod.pvl;
+          }
           prod.cofares_directo = d.cofares_directo;
           // Puente de precios Publicitarios/Compras (plan Fase 3.3): dato NATIVO de Cofares,
           // aislado a propósito de dto/pc de arriba (esos mezclan fallbacks de Excel/albarán
