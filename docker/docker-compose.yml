@@ -46,6 +46,7 @@ services:
       SA_PASSWORD: "NextFarma2026!"
     volumes:
       - ./farmatic-test.sql:/farmatic-test.sql:ro
+      - ./xf-mostrador-seed.sql:/xf-mostrador-seed.sql:ro
       - ./init-db.sh:/init-db.sh:ro
     entrypoint: ["bash", "/init-db.sh"]
     restart: "no"
