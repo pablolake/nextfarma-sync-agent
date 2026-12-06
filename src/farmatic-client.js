@@ -1757,7 +1757,6 @@ async function fetch4DBHistoricoPorCns(p, cns) {
     entidad: '4DB_HISTORICO', atributo: 'order_code', candidatos: ['OrderCode'],
     columnasReales: cols, descripcion: 'Columna de _4DB_CAT_Historico con el modelo/condición de Cofares aplicada en ese pedido.',
   }).catch(() => null);
-  const cnsIn = cnsValidos.map(c => `'${c}'`).join(',');
   const selOrderCode = colOrderCode ? `, LTRIM(RTRIM(CAST(h.${colOrderCode} AS VARCHAR(50)))) AS order_code` : '';
   // D1 (§4 de la guía de extracción, "Necesario en... los catálogos _4DB_*"): el código en
   // estas tablas puede venir como EAN-13 (empieza por 847 → quitar los 6 primeros dígitos y
@@ -1771,18 +1770,29 @@ async function fetch4DBHistoricoPorCns(p, cns) {
         THEN SUBSTRING(LTRIM(RTRIM(CAST(h.${colCn} AS VARCHAR(20)))), 7, 6)
       ELSE LEFT(LTRIM(RTRIM(CAST(h.${colCn} AS VARCHAR(20)))), 6)
     END`;
-  const result = await p.request().query(`
-    SELECT ${normCn} AS cn,
-           h.${colFecha} AS fecha,
-           CAST(REPLACE(CAST(h.${colPvfCli} AS VARCHAR(20)), ',', '.') AS decimal(10,3)) AS pvf_cli
-           ${selOrderCode}
-    FROM _4DB_CAT_Historico h
-    WHERE ${normCn} IN (${cnsIn})
-  `).catch(err => {
-    log.warn('fetch4DBHistoricoPorCns falló:', err.message);
-    return { recordset: [] };
-  });
-  return result.recordset
+  // Lotes de 500 CNs: el CASE de normalización se evalúa UNA vez por fila en SELECT y OTRA
+  // en el WHERE, multiplicado por N elementos del IN(). Con miles de CNs SQL Server dispara
+  // "expression services limit" (caso real en jose 05/12/2026). 500 va bien en pruebas y
+  // sigue siendo barato en nº de queries (3-4 lotes típicos).
+  const LOTE_4DB = 500;
+  const salida = [];
+  for (let i = 0; i < cnsValidos.length; i += LOTE_4DB) {
+    const lote = cnsValidos.slice(i, i + LOTE_4DB);
+    const cnsIn = lote.map(c => `'${c}'`).join(',');
+    const result = await p.request().query(`
+      SELECT ${normCn} AS cn,
+             h.${colFecha} AS fecha,
+             CAST(REPLACE(CAST(h.${colPvfCli} AS VARCHAR(20)), ',', '.') AS decimal(10,3)) AS pvf_cli
+             ${selOrderCode}
+      FROM _4DB_CAT_Historico h
+      WHERE ${normCn} IN (${cnsIn})
+    `).catch(err => {
+      log.warn(`fetch4DBHistoricoPorCns lote ${Math.floor(i/LOTE_4DB)+1} falló:`, err.message);
+      return { recordset: [] };
+    });
+    for (const r of result.recordset) salida.push(r);
+  }
+  return salida
     .map(r => ({
       cn: String(r.cn).trim(),
       fecha: r.fecha ? new Date(r.fecha).toISOString().slice(0, 10) : null,
