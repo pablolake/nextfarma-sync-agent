@@ -419,6 +419,79 @@ ipcMain.handle('wizard-save', async (_, wizardCfg) => {
   return { ok: true };
 });
 
+// ── XF Mostrador IPC (06/12/2026) ────────────────────────────────────────────
+// Integración ligera: el sync-agent sirve de "launcher" para XF Mostrador.
+// - info: devuelve estado de setup + última versión disponible + config.json generado
+// - preparar: ejecuta los scripts SQL (crea user, sesión XE, BD propia)
+// - descargar: baja el .exe del backend y lo deja en el Desktop del usuario
+ipcMain.handle('mostrador-info', async () => {
+  const resultado = { ok: true };
+  try {
+    const xf = require('../src/xf-mostrador');
+    const cfg = store.get('config', {});
+    resultado.setupHecho = cfg.xfMostradorSetupDone === true;
+    resultado.setupAt = cfg.xfMostradorSetupAt || null;
+    if (resultado.setupHecho) {
+      try { resultado.configPuesto = xf.generarConfigPuesto(store); } catch {}
+    }
+  } catch (e) {
+    resultado.setupHecho = false;
+  }
+  // Última versión publicada: consulta al backend
+  try {
+    if (process.env.API_KEY && process.env.API_BASE_URL) {
+      const base = process.env.API_BASE_URL.replace(/\/$/, '');
+      const r = await fetch(base + '/api/download/xf-mostrador-latest', {
+        headers: { 'X-API-Key': process.env.API_KEY },
+      });
+      if (r.ok) {
+        const data = await r.json();
+        resultado.ultimaVersion = data.tag_name || null;
+      }
+    }
+  } catch {}
+  return resultado;
+});
+
+ipcMain.handle('mostrador-preparar', async () => {
+  try {
+    if (!process.env.API_KEY || !process.env.DB_SERVER) {
+      return { ok: false, error: 'Completa la configuración del sync-agent primero (API Key y Farmatic)' };
+    }
+    const xf = require('../src/xf-mostrador');
+    const r = await xf.setup(store);
+    return { ok: true, ...r };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
+ipcMain.handle('mostrador-descargar', async () => {
+  try {
+    if (!process.env.API_KEY || !process.env.API_BASE_URL) {
+      return { ok: false, error: 'Falta API Key' };
+    }
+    const base = process.env.API_BASE_URL.replace(/\/$/, '');
+    // Paso 1: pedir URL firmada al backend
+    const r1 = await fetch(base + '/api/download/xf-mostrador-installer', {
+      headers: { 'X-API-Key': process.env.API_KEY },
+    });
+    if (!r1.ok) return { ok: false, error: `Backend: ${r1.status}` };
+    const { url } = await r1.json();
+    if (!url) return { ok: false, error: 'Backend no devolvió URL' };
+    // Paso 2: descargar binario desde S3 a Desktop
+    const r2 = await fetch(url);
+    if (!r2.ok) return { ok: false, error: `Descarga: ${r2.status}` };
+    const buf = Buffer.from(await r2.arrayBuffer());
+    const destino = path.join(app.getPath('desktop'), 'XF-Mostrador-setup.exe');
+    require('fs').writeFileSync(destino, buf);
+    shell.showItemInFolder(destino);
+    return { ok: true, ruta: destino, bytes: buf.length };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
 // ── Auto-updater ──────────────────────────────────────────────────────────────
 function setupAutoUpdater() {
   if (!app.isPackaged) return;

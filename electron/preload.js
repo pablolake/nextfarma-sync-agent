@@ -18,6 +18,11 @@ contextBridge.exposeInMainWorld('sync', {
   wizardVerifyRGPD:    (opcion)  => ipcRenderer.invoke('wizard-verify-rgpd', opcion),
   wizardSave:          (cfg)     => ipcRenderer.invoke('wizard-save', cfg),
 
+  // XF Mostrador (integración desde el sync-agent)
+  mostradorInfo:       ()        => ipcRenderer.invoke('mostrador-info'),
+  mostradorPreparar:   ()        => ipcRenderer.invoke('mostrador-preparar'),
+  mostradorDescargar:  ()        => ipcRenderer.invoke('mostrador-descargar'),
+
   onSyncStatus:       (cb) => { ipcRenderer.on('sync-status',      (_, d) => cb(d)); },
   onSyncEnabled:      (cb) => { ipcRenderer.on('sync-enabled',     (_, d) => cb(d)); },
   onShowSetup:        (cb) => { ipcRenderer.on('show-setup',       (_, d) => cb(d)); },

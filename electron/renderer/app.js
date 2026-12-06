@@ -263,7 +263,7 @@ function closeAdvanced() { showScreen('main'); refreshMainScreen(); }
 
 function openAdvSection(name) {
   state.advSection = name;
-  for (const n of ['vendors', 'labs', 'rgpd', 'tables']) {
+  for (const n of ['vendors', 'labs', 'rgpd', 'tables', 'mostrador']) {
     document.getElementById('adv-' + n).style.display = (n === name) ? '' : 'none';
   }
   document.querySelector('.adv-cards').style.display = 'none';
@@ -271,11 +271,12 @@ function openAdvSection(name) {
   if (name === 'labs')    loadAdvLabs();
   if (name === 'rgpd')    loadAdvRGPD();
   if (name === 'tables')  loadAdvTables();
+  if (name === 'mostrador') loadAdvMostrador();
 }
 
 function closeAdvSection() {
   state.advSection = null;
-  for (const n of ['vendors', 'labs', 'rgpd', 'tables']) {
+  for (const n of ['vendors', 'labs', 'rgpd', 'tables', 'mostrador']) {
     document.getElementById('adv-' + n).style.display = 'none';
   }
   document.querySelector('.adv-cards').style.display = '';
@@ -406,6 +407,68 @@ async function runAdvDiag(key) {
     </table>
     <div class="muted" style="margin-top:6px">${rows.length} fila(s)${rows.length > 50 ? ' · mostrando 50' : ''}</div>
   `;
+}
+
+// ── Mostrador ────────────────────────────────────────────────────────
+async function loadAdvMostrador() {
+  // Muestra la versión disponible y, si ya hay setup hecho, pinta el config.json.
+  const versionEl = document.getElementById('mostrador-version');
+  versionEl.textContent = 'Consultando última versión…';
+  try {
+    const info = await window.sync.mostradorInfo();
+    const chunks = [];
+    if (info.ultimaVersion) chunks.push(`Última versión publicada: ${info.ultimaVersion}`);
+    if (info.setupHecho) chunks.push(`Servidor preparado: ${new Date(info.setupAt).toLocaleString('es-ES')}`);
+    versionEl.textContent = chunks.join(' · ') || 'Sin información';
+    if (info.configPuesto) {
+      document.getElementById('mostrador-config-json').textContent = JSON.stringify(info.configPuesto, null, 2);
+      document.getElementById('btn-mostrador-copy').disabled = false;
+    }
+  } catch (e) {
+    versionEl.textContent = '✗ ' + (e.message || e);
+  }
+}
+
+async function mostradorPreparar() {
+  const btn = document.getElementById('btn-mostrador-sql');
+  const out = document.getElementById('mostrador-sql-result');
+  btn.disabled = true;
+  showResult('mostrador-sql-result', 'Ejecutando scripts SQL contra Farmatic…', 'warn');
+  try {
+    const r = await window.sync.mostradorPreparar();
+    if (!r.ok) throw new Error(r.error || 'Error desconocido');
+    if (r.saltado) showResult('mostrador-sql-result', 'Ya estaba preparado (' + r.motivo + ')', 'ok');
+    else showResult('mostrador-sql-result', '✓ Servidor preparado — password generada y guardada', 'ok');
+    // Refresca la vista para actualizar config.json
+    await loadAdvMostrador();
+  } catch (e) {
+    showResult('mostrador-sql-result', '✗ ' + (e.message || e), 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function mostradorDescargar() {
+  try {
+    const r = await window.sync.mostradorDescargar();
+    if (!r.ok) throw new Error(r.error || 'No se pudo descargar');
+    alert('Descargado en:\n' + r.ruta);
+  } catch (e) {
+    alert('✗ ' + (e.message || e));
+  }
+}
+
+async function mostradorCopiarConfig() {
+  const texto = document.getElementById('mostrador-config-json').textContent;
+  try {
+    await navigator.clipboard.writeText(texto);
+    const btn = document.getElementById('btn-mostrador-copy');
+    const orig = btn.textContent;
+    btn.textContent = '✓ Copiado';
+    setTimeout(() => { btn.textContent = orig; }, 1500);
+  } catch (e) {
+    alert('No se pudo copiar: ' + e.message);
+  }
 }
 
 // ── Update banner ────────────────────────────────────────────────────

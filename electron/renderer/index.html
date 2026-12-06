@@ -221,6 +221,10 @@
         <div class="adv-card-title">Verificar tablas Farmatic</div>
         <div class="adv-card-desc">Diagnóstico rápido de ventas, encargos, recepciones y grupos homogéneos.</div>
       </button>
+      <button class="adv-card" onclick="openAdvSection('mostrador')">
+        <div class="adv-card-title">XF Mostrador</div>
+        <div class="adv-card-desc">Panel lateral de Farmatic (300px por puesto). Descarga el instalador y prepara el servidor para que cada puesto lo use.</div>
+      </button>
     </div>
 
     <!-- Vendors section -->
@@ -274,6 +278,53 @@
       <div class="adv-actions">
         <button class="btn btn-ghost" onclick="closeAdvSection()">Cancelar</button>
         <button class="btn btn-primary" onclick="saveAdvRGPD()">Guardar</button>
+      </div>
+    </section>
+
+    <!-- Mostrador section -->
+    <section class="adv-section" id="adv-mostrador" style="display:none">
+      <h3>XF Mostrador</h3>
+      <p class="muted">
+        Panel lateral de 300px que acompaña la pantalla de ventas de Farmatic en cada puesto:
+        muestra el cliente, veredicto de sustitución y ventas cruzadas. Solo lee de Farmatic,
+        nunca escribe.
+      </p>
+
+      <div id="mostrador-version" class="muted" style="margin-bottom:12px"></div>
+
+      <div class="form-section" style="margin-bottom:12px">
+        <div class="form-section-title">1. Preparar servidor SQL</div>
+        <p class="form-hint">
+          Crea en SQL Server: la sesión Extended Events que escucha las queries de Farmatic,
+          el usuario SQL de solo lectura <code>xf_mostrador</code> con una password aleatoria,
+          y la base de datos <code>XF_Mostrador</code> para las notas compartidas entre puestos.
+          Idempotente: no hace daño ejecutarlo varias veces.
+        </p>
+        <button class="btn btn-secondary" id="btn-mostrador-sql" onclick="mostradorPreparar()">Preparar servidor</button>
+        <div class="test-result" id="mostrador-sql-result"></div>
+      </div>
+
+      <div class="form-section" style="margin-bottom:12px">
+        <div class="form-section-title">2. Descargar instalador</div>
+        <p class="form-hint">
+          Descarga <code>XF-Mostrador-setup.exe</code> (~87 MB). Cópialo a cada PC con Farmatic
+          y ejecútalo — la primera vez pedirá rellenar el <code>config.json</code> del paso 3.
+        </p>
+        <button class="btn btn-secondary" onclick="mostradorDescargar()">Descargar instalador</button>
+      </div>
+
+      <div class="form-section">
+        <div class="form-section-title">3. Config para los puestos</div>
+        <p class="form-hint">
+          Copia este JSON al portapapeles y pégalo en <code>%APPDATA%\XF Mostrador\config.json</code>
+          en cada puesto la primera vez. Solo necesitas el paso 1 hecho para generarlo.
+        </p>
+        <pre class="info-box" id="mostrador-config-json" style="max-height:220px; overflow:auto; font-family:var(--mono); font-size:11px">— Prepara el servidor primero —</pre>
+        <button class="btn btn-sm btn-secondary" onclick="mostradorCopiarConfig()" id="btn-mostrador-copy" disabled>Copiar</button>
+      </div>
+
+      <div class="adv-actions">
+        <button class="btn btn-ghost" onclick="closeAdvSection()">Volver</button>
       </div>
     </section>
 
