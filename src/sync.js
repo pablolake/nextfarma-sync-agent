@@ -87,6 +87,19 @@ function marcarBackfillHecho() {
   try { require('fs').writeFileSync(BACKFILL_FLAG, new Date().toISOString()); } catch (e) { log.warn('No se pudo guardar la marca de backfill:', e.message); }
 }
 
+// Flag separado para ventas_paciente (06/12/2026): los endpoints /api/sync/ventas-paciente y
+// /api/sync/stock-minmax-hist se añadieron tarde — muchas farmacias ya tenían el BACKFILL_FLAG
+// general creado (ventas_mes + compras OK) antes de que estos endpoints existieran, así que
+// nunca entrarían al bloque `if (backfillPendiente()) → 24 meses`. Flag independiente garantiza
+// que se hace el backfill una vez para ventas_paciente aunque el flag general ya exista.
+const VP_BACKFILL_FLAG = require('path').join(process.env.USERDATA_PATH || __dirname, 'backfill_ventas_paciente_v1.done');
+function ventasPacienteBackfillPendiente() {
+  try { return !require('fs').existsSync(VP_BACKFILL_FLAG); } catch { return false; }
+}
+function marcarVentasPacienteBackfillHecho() {
+  try { require('fs').writeFileSync(VP_BACKFILL_FLAG, new Date().toISOString()); } catch (e) { log.warn('No se pudo guardar la marca de backfill ventas_paciente:', e.message); }
+}
+
 async function runSync(opts = {}) {
   const { onStep } = opts;
   // step() ya avisaba a la ventana local del asistente (onStep) — ahora también reporta al
@@ -620,7 +633,7 @@ async function runSync(opts = {}) {
     // Determinar el "desde": si hay backfill pendiente → 24 meses; si no, leer la fecha
     // del último sync (last_sync_at de la config) menos 1 día, o 30 días por defecto.
     let desdeVP;
-    if (backfillPendiente()) {
+    if (backfillPendiente() || ventasPacienteBackfillPendiente()) {
       const d = new Date();
       d.setMonth(d.getMonth() - 24);
       desdeVP = d.toISOString();
@@ -933,6 +946,8 @@ async function runSync(opts = {}) {
       // Reset throttle + avanzar "desde" del ciclo ligero para no reenviar lo que runSync ya cubrió
       _ventasPacienteAt = Date.now();
       _ventasPacienteDesdeLigero = new Date().toISOString();
+      // Marca el backfill de ventas_paciente como hecho si lo acabamos de ejecutar sin errores.
+      if (ventasPacienteBackfillPendiente() && r.errors === 0) marcarVentasPacienteBackfillHecho();
     } catch (e) {
       log.warn('Error enviando ventas paciente:', e.message);
       step('env-ventas-paciente', 'Error enviando ventas paciente: ' + e.message, 'error');
