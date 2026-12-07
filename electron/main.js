@@ -518,6 +518,32 @@ ipcMain.handle('mostrador-desplegar', async () => {
     require('fs').writeFileSync(path.join(carpeta, 'XF-Mostrador-setup.exe'), buf);
     const configPuesto = xf.generarConfigPuesto(store);
     require('fs').writeFileSync(path.join(carpeta, 'config.json'), JSON.stringify(configPuesto, null, 2), 'utf8');
+    // Script instalar.cmd: el titular hace doble-click en este archivo en cada puesto
+    // (no en el .exe directo). El script copia PRIMERO el config.json a
+    // %APPDATA%\XF Mostrador\ y DESPUÉS lanza el .exe. Así cuando XF Mostrador arranca por
+    // primera vez encuentra el config ya puesto y NO crea el default con SERVIDOR-CARMEN
+    // que trae hardcoded el repo de Jose (xf-mostrador/electron/config.js POR_DEFECTO).
+    const instalarCmd = `@echo off
+setlocal
+set "SCRIPTDIR=%~dp0"
+set "DEST=%APPDATA%\\XF Mostrador"
+
+echo Preparando configuracion para esta farmacia...
+if not exist "%DEST%" mkdir "%DEST%"
+copy /Y "%SCRIPTDIR%config.json" "%DEST%\\config.json" >nul
+if errorlevel 1 (
+  echo ERROR: no se pudo copiar config.json
+  pause
+  exit /b 1
+)
+
+echo Lanzando instalador de XF Mostrador...
+start "" "%SCRIPTDIR%XF-Mostrador-setup.exe"
+echo Listo. El panel arrancara con la configuracion correcta.
+endlocal
+`;
+    require('fs').writeFileSync(path.join(carpeta, 'instalar.cmd'), instalarCmd, 'utf8');
+
     // Archivo marcador visible al abrir la carpeta: deja claro de qué farmacia es este
     // despliegue (útil si Jose tiene varias farmacias con la misma estructura de carpeta).
     const tenantNombre = cfg.tenantName || '';
@@ -532,7 +558,12 @@ ipcMain.handle('mostrador-desplegar', async () => {
         }
         require('fs').writeFileSync(
           path.join(carpeta, `FARMACIA - ${safe}.txt`),
-          `Instalador y config.json de XF Mostrador para la farmacia:\n${tenantNombre}\n\nGenerado: ${new Date().toISOString()}\n`,
+          `Instalador y config.json de XF Mostrador para la farmacia:\n${tenantNombre}\n\n` +
+          `INSTRUCCIONES para instalar en un puesto:\n` +
+          `  1. Copia esta carpeta completa (o accede via \\\\${process.env.COMPUTERNAME || 'SERVIDOR'}\\XF Mostrador)\n` +
+          `  2. Haz DOBLE-CLICK en "instalar.cmd" (NO en el .exe directo)\n` +
+          `  3. El script copia el config.json y lanza el instalador\n\n` +
+          `Generado: ${new Date().toISOString()}\n`,
           'utf8'
         );
       } catch {}

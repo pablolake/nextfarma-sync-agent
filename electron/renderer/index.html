@@ -302,10 +302,13 @@
         <div class="result-ok info-box" id="mostrador-resultado-ok" style="display:none"></div>
         <div class="form-section" style="margin-top:14px">
           <p class="form-hint">
-            Siguiente paso manual: comparte la carpeta <code>C:\XF Mostrador</code> como
-            <strong>XF Mostrador</strong> (menú contextual → Propiedades → Compartir →
-            añadir Todos con permiso de Lectura). Los puestos la verán como
-            <code id="mostrador-share-path">\\HOSTNAME\XF Mostrador</code> y auto-actualizarán.
+            <strong>Siguientes pasos:</strong><br>
+            1. Comparte <code>C:\XF Mostrador</code> como <strong>XF Mostrador</strong>
+               (menú contextual → Propiedades → Compartir → añadir "Todos" con permiso de Lectura).<br>
+            2. En cada puesto: accede a <code id="mostrador-share-path">\\HOSTNAME\XF Mostrador</code>
+               y <strong>haz doble-click en <code>instalar.cmd</code></strong> (NO en el .exe directo).
+               El script copia el config.json con los datos de esta farmacia ANTES de instalar,
+               así XF Mostrador arranca ya configurado y no crea el default de Carmen.
           </p>
           <button class="btn btn-sm btn-secondary" onclick="mostradorAbrirCarpeta()">Abrir carpeta</button>
           <button class="btn btn-sm btn-secondary" onclick="mostradorCopiarConfig()">Copiar config.json</button>
