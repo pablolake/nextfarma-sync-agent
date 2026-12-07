@@ -285,55 +285,44 @@
     <section class="adv-section" id="adv-mostrador" style="display:none">
       <h3>XF Mostrador</h3>
       <p class="muted">
-        Panel lateral de 300px que acompaña la pantalla de ventas de Farmatic en cada puesto:
-        muestra el cliente, veredicto de sustitución y ventas cruzadas. Solo lee de Farmatic,
-        nunca escribe.
+        Panel lateral de 300px que acompaña la pantalla de ventas de Farmatic en cada puesto.
+        Un solo botón lo deja todo listo: prepara el servidor SQL, descarga el instalador y
+        genera el <code>config.json</code> en <code>C:\XF Mostrador\</code>.
       </p>
 
-      <div id="mostrador-version" class="muted" style="margin-bottom:12px"></div>
+      <div id="mostrador-version" class="muted" style="margin-bottom:16px; font-size:11px"></div>
 
-      <div class="form-section" style="margin-bottom:12px">
-        <div class="form-section-title">1. Preparar servidor SQL</div>
-        <p class="form-hint">
-          Crea en SQL Server: la sesión Extended Events que escucha las queries de Farmatic,
-          el usuario SQL de solo lectura <code>xf_mostrador</code> con una password aleatoria,
-          y la base de datos <code>XF_Mostrador</code> para las notas compartidas entre puestos.
-          Idempotente: no hace daño ejecutarlo varias veces.
-        </p>
-        <button class="btn btn-secondary" id="btn-mostrador-sql" onclick="mostradorPreparar()">Preparar servidor</button>
-        <div class="test-result" id="mostrador-sql-result"></div>
+      <button class="btn btn-primary btn-lg" id="btn-mostrador-install" onclick="mostradorInstalarTodo()" style="width:100%; margin-bottom:12px">
+        Instalar XF Mostrador en este PC
+      </button>
+
+      <div id="mostrador-progreso" class="info-box" style="display:none; font-family:var(--mono); font-size:11px; white-space:pre-wrap"></div>
+
+      <div id="mostrador-resultado" style="display:none; margin-top:12px">
+        <div class="result-ok info-box" id="mostrador-resultado-ok" style="display:none"></div>
+        <div class="form-section" style="margin-top:14px">
+          <p class="form-hint">
+            Siguiente paso manual: comparte la carpeta <code>C:\XF Mostrador</code> como
+            <strong>XF Mostrador</strong> (menú contextual → Propiedades → Compartir →
+            añadir Todos con permiso de Lectura). Los puestos la verán como
+            <code id="mostrador-share-path">\\HOSTNAME\XF Mostrador</code> y auto-actualizarán.
+          </p>
+          <button class="btn btn-sm btn-secondary" onclick="mostradorAbrirCarpeta()">Abrir carpeta</button>
+          <button class="btn btn-sm btn-secondary" onclick="mostradorCopiarConfig()">Copiar config.json</button>
+        </div>
       </div>
 
-      <div class="form-section" style="margin-bottom:12px">
-        <div class="form-section-title">2. Descargar instalador</div>
-        <p class="form-hint">
-          Descarga <code>XF-Mostrador-setup.exe</code> (~87 MB). Cópialo a cada PC con Farmatic
-          y ejecútalo — la primera vez pedirá rellenar el <code>config.json</code> del paso 3.
-        </p>
-        <button class="btn btn-secondary" onclick="mostradorDescargar()">Descargar instalador</button>
-      </div>
-
-      <div class="form-section" style="margin-bottom:12px">
-        <div class="form-section-title">3. Config para los puestos</div>
-        <p class="form-hint">
-          Copia este JSON al portapapeles y pégalo en <code>%APPDATA%\XF Mostrador\config.json</code>
-          en cada puesto la primera vez. Solo necesitas el paso 1 hecho para generarlo.
-        </p>
-        <pre class="info-box" id="mostrador-config-json" style="max-height:220px; overflow:auto; font-family:var(--mono); font-size:11px">— Prepara el servidor primero —</pre>
-        <button class="btn btn-sm btn-secondary" onclick="mostradorCopiarConfig()" id="btn-mostrador-copy" disabled>Copiar</button>
-      </div>
-
-      <div class="form-section">
-        <div class="form-section-title">4. Desplegar al share (opcional)</div>
-        <p class="form-hint">
-          Crea <code>C:\XF Mostrador\</code> en este PC y copia el instalador + <code>config.json</code>.
-          Comparte esa carpeta como <strong>XF Mostrador</strong> (menú contextual → Propiedades → Compartir)
-          y los puestos auto-actualizarán desde <code>\\HOSTNAME\XF Mostrador</code> sin tener que copiar
-          el .exe a mano cada vez.
-        </p>
-        <button class="btn btn-secondary" onclick="mostradorDesplegar()" id="btn-mostrador-share">Desplegar a C:\XF Mostrador</button>
-        <div class="test-result" id="mostrador-share-result"></div>
-      </div>
+      <details style="margin-top:20px; opacity:0.6">
+        <summary style="cursor:pointer; font-size:11px; color:var(--t3)">Opciones avanzadas (solo si hay que debuggear)</summary>
+        <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap">
+          <button class="btn btn-sm btn-ghost" onclick="mostradorPreparar()">Preparar SQL</button>
+          <button class="btn btn-sm btn-ghost" onclick="mostradorDescargar()">Descargar .exe a Desktop</button>
+          <button class="btn btn-sm btn-ghost" onclick="mostradorDesplegar()">Desplegar a C:\XF Mostrador</button>
+        </div>
+        <pre id="mostrador-config-json" style="display:none"></pre>
+        <div id="mostrador-sql-result"></div>
+        <div id="mostrador-share-result"></div>
+      </details>
 
       <div class="adv-actions">
         <button class="btn btn-ghost" onclick="closeAdvSection()">Volver</button>

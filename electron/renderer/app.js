@@ -411,7 +411,6 @@ async function runAdvDiag(key) {
 
 // ── Mostrador ────────────────────────────────────────────────────────
 async function loadAdvMostrador() {
-  // Muestra la versión disponible y, si ya hay setup hecho, pinta el config.json.
   const versionEl = document.getElementById('mostrador-version');
   versionEl.textContent = 'Consultando última versión…';
   try {
@@ -422,11 +421,57 @@ async function loadAdvMostrador() {
     versionEl.textContent = chunks.join(' · ') || 'Sin información';
     if (info.configPuesto) {
       document.getElementById('mostrador-config-json').textContent = JSON.stringify(info.configPuesto, null, 2);
-      document.getElementById('btn-mostrador-copy').disabled = false;
     }
   } catch (e) {
     versionEl.textContent = '✗ ' + (e.message || e);
   }
+}
+
+// Instalación en 1 clic: preparar SQL → descargar .exe → copiar a C:\XF Mostrador\.
+async function mostradorInstalarTodo() {
+  const btn = document.getElementById('btn-mostrador-install');
+  const progEl = document.getElementById('mostrador-progreso');
+  const resEl = document.getElementById('mostrador-resultado');
+  const resOkEl = document.getElementById('mostrador-resultado-ok');
+  btn.disabled = true;
+  btn.textContent = 'Instalando…';
+  progEl.style.display = '';
+  resEl.style.display = 'none';
+  progEl.textContent = '';
+  const linea = (t) => { progEl.textContent += (progEl.textContent ? '\n' : '') + t; };
+  try {
+    linea('1/3 · Preparando servidor SQL (sesión XE, usuario, BD XF_Mostrador)…');
+    const r1 = await window.sync.mostradorPreparar();
+    if (!r1.ok) throw new Error('setup: ' + (r1.error || 'error desconocido'));
+    linea(r1.saltado ? '     ✓ ya estaba preparado' : '     ✓ hecho (password generada)');
+
+    linea('2/3 · Desplegando a C:\\XF Mostrador\\ (descarga .exe + config.json)…');
+    const r2 = await window.sync.mostradorDesplegar();
+    if (!r2.ok) throw new Error('desplegar: ' + (r2.error || 'error desconocido'));
+    linea(`     ✓ ${(r2.bytes/1024/1024).toFixed(1)} MB en ${r2.carpeta}`);
+
+    linea('3/3 · Refrescando info…');
+    await loadAdvMostrador();
+    linea('     ✓ listo');
+
+    // Resultado final
+    const share = `\\\\${r2.hostname}\\XF Mostrador`;
+    document.getElementById('mostrador-share-path').textContent = share;
+    resOkEl.textContent = `✓ XF Mostrador instalado correctamente\n\nCarpeta: ${r2.carpeta}\nShare para los puestos: ${share}\nVersión: ${r1.saltado ? '(ya estaba preparado)' : 'nuevo setup'}`;
+    resOkEl.style.display = '';
+    resEl.style.display = '';
+    btn.textContent = 'Reinstalar';
+  } catch (e) {
+    linea('\n✗ ERROR: ' + (e.message || e));
+    btn.textContent = 'Reintentar';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function mostradorAbrirCarpeta() {
+  // El desplegar ya abre el Explorer en la carpeta, pero el usuario puede quererlo reabrir.
+  window.sync.mostradorDesplegar().catch(() => {});
 }
 
 async function mostradorPreparar() {
