@@ -420,11 +420,20 @@ async function loadAdvMostrador() {
   try {
     const info = await window.sync.mostradorInfo();
     const chunks = [];
-    if (info.ultimaVersion) chunks.push(`Última versión publicada: ${info.ultimaVersion}`);
+    if (info.versionInstalada) chunks.push(`Instalada: ${info.versionInstalada}`);
+    if (info.ultimaVersion) chunks.push(`Última publicada: ${info.ultimaVersion}`);
     if (info.setupHecho) chunks.push(`Servidor preparado: ${new Date(info.setupAt).toLocaleString('es-ES')}`);
     versionEl.textContent = chunks.join(' · ') || 'Sin información';
     if (info.configPuesto) {
       document.getElementById('mostrador-config-json').textContent = JSON.stringify(info.configPuesto, null, 2);
+    }
+    // Banner "actualización disponible" si la última publicada > la instalada
+    const btn = document.getElementById('btn-mostrador-install');
+    if (info.hayActualizacion && btn) {
+      btn.textContent = `Actualizar a ${info.ultimaVersion} (instalada ${info.versionInstalada})`;
+      btn.classList.add('btn-attention');
+    } else if (info.setupHecho && btn) {
+      btn.textContent = 'Reinstalar XF Mostrador';
     }
   } catch (e) {
     versionEl.textContent = '✗ ' + (e.message || e);

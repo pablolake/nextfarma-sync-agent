@@ -265,6 +265,58 @@ function startServicesIfConfigured(cfg) {
   }
   try { require('../src/remote-logger').start(); } catch {}
   startLocalServerIfNeeded();
+  startXfMostradorAutoCheck();
+}
+
+// Auto-check periódico de nuevas versiones de XF Mostrador (cada 6h). Solo arranca si ya
+// hay instalación previa (cfg.xfMostradorSetupDone). Si hay nueva versión, baja el .exe al
+// share automáticamente → los puestos la cogen con su updater nativo sin intervención.
+let xfMostradorCheckTimer = null;
+function startXfMostradorAutoCheck() {
+  if (xfMostradorCheckTimer) return;
+  const check = async () => {
+    try {
+      const cfg = store.get('config', {});
+      if (!cfg.xfMostradorSetupDone || !process.env.API_KEY || !process.env.API_BASE_URL) return;
+      const base = process.env.API_BASE_URL.replace(/\/$/, '');
+      const r = await fetch(base + '/api/download/xf-mostrador-latest', {
+        headers: { 'X-API-Key': process.env.API_KEY },
+      });
+      if (!r.ok) return;
+      const { tag_name } = await r.json();
+      if (!tag_name) return;
+      store.set('config', { ...store.get('config', {}), xfMostradorUltimaComprobacion: new Date().toISOString() });
+      if (cfg.xfMostradorVersionInstalada && cfg.xfMostradorVersionInstalada === tag_name) return; // misma versión
+      try { require('../src/logger').info(`[xf-mostrador] nueva versión disponible: ${tag_name} (instalada: ${cfg.xfMostradorVersionInstalada || '—'}) · descargando al share`); } catch {}
+      // Dispara el mismo flujo que el botón "Instalar" — baja .exe al share y actualiza
+      // config.json + instalar.cmd. Los puestos se auto-actualizarán con el updater nativo.
+      const { spawn } = require('child_process');
+      // Reusamos el handler IPC de desplegar (más simple que duplicar la lógica)
+      const ev = { sender: { send: () => {} } };
+      // Nota: no tenemos acceso directo al handler fuera del IPC. Mejor replicar el core:
+      const r1 = await fetch(base + '/api/download/xf-mostrador-installer', { headers: { 'X-API-Key': process.env.API_KEY } });
+      if (!r1.ok) return;
+      const { url, tag_name: tag } = await r1.json();
+      const r2 = await fetch(url);
+      if (!r2.ok) return;
+      const buf = Buffer.from(await r2.arrayBuffer());
+      const fs = require('fs');
+      const carpeta = path.join('C:\\', 'XF Mostrador');
+      fs.mkdirSync(carpeta, { recursive: true });
+      fs.writeFileSync(path.join(carpeta, 'XF-Mostrador-setup.exe'), buf);
+      const xf = require('../src/xf-mostrador');
+      fs.writeFileSync(path.join(carpeta, 'config.json'), JSON.stringify(xf.generarConfigPuesto(store), null, 2), 'utf8');
+      store.set('config', { ...store.get('config', {}), xfMostradorVersionInstalada: tag });
+      try { require('../src/logger').info(`[xf-mostrador] auto-actualizado al share: ${tag}`); } catch {}
+    } catch (e) {
+      try { require('../src/logger').warn('[xf-mostrador] auto-check falló: ' + e.message); } catch {}
+    }
+  };
+  // Primera comprobación 2 min después de arrancar (deja tiempo al sync-agent a estabilizarse)
+  setTimeout(check, 2 * 60 * 1000);
+  // Luego cada 6h
+  xfMostradorCheckTimer = setInterval(check, 6 * 60 * 60 * 1000);
+  if (xfMostradorCheckTimer.unref) xfMostradorCheckTimer.unref();
 }
 
 // ── IPC handlers ─────────────────────────────────────────────────────────────
@@ -431,6 +483,7 @@ ipcMain.handle('mostrador-info', async () => {
     const cfg = store.get('config', {});
     resultado.setupHecho = cfg.xfMostradorSetupDone === true;
     resultado.setupAt = cfg.xfMostradorSetupAt || null;
+    resultado.versionInstalada = cfg.xfMostradorVersionInstalada || null;
     if (resultado.setupHecho) {
       try { resultado.configPuesto = xf.generarConfigPuesto(store); } catch {}
     }
@@ -450,6 +503,7 @@ ipcMain.handle('mostrador-info', async () => {
       }
     }
   } catch {}
+  resultado.hayActualizacion = !!(resultado.ultimaVersion && resultado.versionInstalada && resultado.ultimaVersion !== resultado.versionInstalada);
   return resultado;
 });
 
@@ -507,7 +561,7 @@ ipcMain.handle('mostrador-desplegar', async () => {
       headers: { 'X-API-Key': process.env.API_KEY },
     });
     if (!r1.ok) return { ok: false, error: `Backend: ${r1.status}` };
-    const { url } = await r1.json();
+    const { url, tag_name } = await r1.json();
     if (!url) return { ok: false, error: 'Backend no devolvió URL' };
     const r2 = await fetch(url);
     if (!r2.ok) return { ok: false, error: `Descarga: ${r2.status}` };
@@ -568,8 +622,13 @@ endlocal
         );
       } catch {}
     }
+    // Persistir la versión descargada para el auto-check posterior
+    if (tag_name) {
+      const cfgNueva = { ...cfg, xfMostradorVersionInstalada: tag_name, xfMostradorUltimaComprobacion: new Date().toISOString() };
+      store.set('config', cfgNueva);
+    }
     shell.openPath(carpeta);
-    return { ok: true, carpeta, hostname: process.env.COMPUTERNAME || require('os').hostname(), bytes: buf.length, tenantNombre };
+    return { ok: true, carpeta, hostname: process.env.COMPUTERNAME || require('os').hostname(), bytes: buf.length, tenantNombre, version: tag_name };
   } catch (e) {
     return { ok: false, error: e.message };
   }
