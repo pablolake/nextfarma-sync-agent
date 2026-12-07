@@ -147,6 +147,9 @@ function generarConfigPuesto(store, override = {}) {
   const puerto = process.env.DB_PORT ? parseInt(process.env.DB_PORT, 10) : (cfg.db?.port || null);
   const baseFarmatic = process.env.DB_NAME || cfg.db?.name || 'Farmatic';
   return {
+    // Nombre de la farmacia (informativo — XF Mostrador lo ignora hoy, útil para que el
+    // titular reconozca de qué farmacia es el config si tiene varios).
+    tenantNombre: cfg.tenantName || '',
     servidor,
     instancia,
     puerto: puerto === 1433 ? null : puerto, // el default de XF Mostrador es 1433

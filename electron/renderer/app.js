@@ -411,6 +411,10 @@ async function runAdvDiag(key) {
 
 // ── Mostrador ────────────────────────────────────────────────────────
 async function loadAdvMostrador() {
+  // Chip con el nombre de la farmacia junto al título
+  const tenantChip = document.getElementById('mostrador-tenant-name');
+  if (tenantChip) tenantChip.textContent = state.tenantName ? `· ${state.tenantName}` : '';
+
   const versionEl = document.getElementById('mostrador-version');
   versionEl.textContent = 'Consultando última versión…';
   try {

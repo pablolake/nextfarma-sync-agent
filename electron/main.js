@@ -518,8 +518,27 @@ ipcMain.handle('mostrador-desplegar', async () => {
     require('fs').writeFileSync(path.join(carpeta, 'XF-Mostrador-setup.exe'), buf);
     const configPuesto = xf.generarConfigPuesto(store);
     require('fs').writeFileSync(path.join(carpeta, 'config.json'), JSON.stringify(configPuesto, null, 2), 'utf8');
+    // Archivo marcador visible al abrir la carpeta: deja claro de qué farmacia es este
+    // despliegue (útil si Jose tiene varias farmacias con la misma estructura de carpeta).
+    const tenantNombre = cfg.tenantName || '';
+    if (tenantNombre) {
+      const safe = tenantNombre.replace(/[\\/:"*?<>|]/g, '').trim();
+      try {
+        // Borrar marcadores anteriores por si cambia el tenant
+        for (const f of require('fs').readdirSync(carpeta)) {
+          if (f.startsWith('FARMACIA - ') && f.endsWith('.txt')) {
+            require('fs').unlinkSync(path.join(carpeta, f));
+          }
+        }
+        require('fs').writeFileSync(
+          path.join(carpeta, `FARMACIA - ${safe}.txt`),
+          `Instalador y config.json de XF Mostrador para la farmacia:\n${tenantNombre}\n\nGenerado: ${new Date().toISOString()}\n`,
+          'utf8'
+        );
+      } catch {}
+    }
     shell.openPath(carpeta);
-    return { ok: true, carpeta, hostname: process.env.COMPUTERNAME || require('os').hostname(), bytes: buf.length };
+    return { ok: true, carpeta, hostname: process.env.COMPUTERNAME || require('os').hostname(), bytes: buf.length, tenantNombre };
   } catch (e) {
     return { ok: false, error: e.message };
   }
