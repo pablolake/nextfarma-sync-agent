@@ -101,6 +101,21 @@ function marcarVentasPacienteBackfillHecho() {
   try { require('fs').writeFileSync(VP_BACKFILL_FLAG, new Date().toISOString()); } catch (e) { log.warn('No se pudo guardar la marca de backfill ventas_paciente:', e.message); }
 }
 
+// Flags separados para la nueva agenda de datos (22/12/2026). El flag general
+// BACKFILL_FLAG ya existe en TODAS las farmacias en marcha, asi que cada nuevo
+// backfill se gestiona con su propia marca para que corra una vez en el primer
+// sync tras la actualizacion a v1.0.166 (sin borrar nada a mano).
+function makeBackfillFlag(nombre) {
+  const p = require('path').join(process.env.USERDATA_PATH || __dirname, nombre);
+  return {
+    pendiente() { try { return !require('fs').existsSync(p); } catch { return false; } },
+    marcar()    { try { require('fs').writeFileSync(p, new Date().toISOString()); } catch (e) { log.warn(`No se pudo guardar ${nombre}:`, e.message); } },
+    path: p,
+  };
+}
+const flagRecep24m = makeBackfillFlag('backfill_recepciones_24m_v1.done');
+const flagRxxi24m  = makeBackfillFlag('backfill_rxxi_24m_v1.done');
+
 async function runSync(opts = {}) {
   const { onStep } = opts;
   // step() ya avisaba a la ventana local del asistente (onStep) — ahora también reporta al
@@ -569,11 +584,16 @@ async function runSync(opts = {}) {
   let recepciones = [];
   step('recepciones', 'Leyendo recepciones de albarán…', 'running');
   try {
-    // Carga inicial de 24 meses si falta backfill (22/12/2026): hace falta ese
-    // historico para reconstruir en Railway que favorito habia en cada momento.
-    const mesesRecep = backfillPendiente() ? 24 : 12;
+    // Carga inicial de 24 meses si falta cualquiera de los dos flags (22/12/2026):
+    // backfillPendiente() es el historico original; flagRecep24m es el nuevo para que la
+    // ampliacion de 12m→24m corra una vez en el primer sync tras actualizar, sin borrar
+    // nada a mano, aunque el flag general ya existiera.
+    const necesitaBackfillRecep = backfillPendiente() || flagRecep24m.pendiente();
+    const mesesRecep = necesitaBackfillRecep ? 24 : 12;
     recepciones = await farmatic.fetchRecepcionesRecientes(mesesRecep);
     log.info(`✓ ${recepciones.length} recepciones leídas (${mesesRecep} meses)`);
+    // Marcamos solo el flag especifico; el general lo hace su propio bloque.
+    if (recepciones.length > 0 && flagRecep24m.pendiente()) flagRecep24m.marcar();
     step('recepciones', `Recepciones: ${recepciones.length} albaranes leídos`, 'ok');
   } catch (e) {
     log.warn('Recepciones no disponibles:', e.message);
@@ -597,10 +617,12 @@ async function runSync(opts = {}) {
   // Receta XXI (22/12/2026): solo farmacias andaluzas. Si no existe la vista
   // vFilesRXXI_InfoDet el fetch devuelve [] y aqui no se hace nada. NUSS siempre
   // va hasheado con la sal fija de la farmacia (xf_sync.getSalNuss).
+  // Carga inicial de 24 meses con su propio flag — asi corre una vez tras actualizar.
   try {
     const { getSalNuss } = require('./xf_sync');
     const sal = getSalNuss();
-    const diasRxxi = backfillPendiente() ? 730 : 45;
+    const necesitaBackfillRxxi = backfillPendiente() || flagRxxi24m.pendiente();
+    const diasRxxi = necesitaBackfillRxxi ? 730 : 45;
     const rxxiLineas = await farmatic.fetchRxxiLineas(sal, diasRxxi);
     if (rxxiLineas.length > 0) {
       await api.request('/api/sync/rxxi-lineas', {
@@ -608,6 +630,7 @@ async function runSync(opts = {}) {
         body: JSON.stringify({ lineas: rxxiLineas }),
       });
       log.info(`✓ Receta XXI: ${rxxiLineas.length} lineas subidas (${diasRxxi} dias)`);
+      if (flagRxxi24m.pendiente()) flagRxxi24m.marcar();
     }
   } catch (e) {
     log.warn('syncRxxi omitido:', e.message);
