@@ -7,6 +7,7 @@ const farmatic = require('./farmatic-client');
 const api      = require('./api-client');
 const log      = require('./logger');
 const { syncCronicos, syncCronicosClientes, syncClientesResumen } = require('./cronicos_sync');
+const { syncXFBloque } = require('./xf_sync');
 const { syncFidelidadMarca } = require('./fidelidad_marca_sync');
 
 const { PVL_FACTOR } = farmatic;
@@ -568,12 +569,48 @@ async function runSync(opts = {}) {
   let recepciones = [];
   step('recepciones', 'Leyendo recepciones de albarán…', 'running');
   try {
-    recepciones = await farmatic.fetchRecepcionesRecientes(12);
-    log.info(`✓ ${recepciones.length} recepciones leídas (último año)`);
+    // Carga inicial de 24 meses si falta backfill (22/12/2026): hace falta ese
+    // historico para reconstruir en Railway que favorito habia en cada momento.
+    const mesesRecep = backfillPendiente() ? 24 : 12;
+    recepciones = await farmatic.fetchRecepcionesRecientes(mesesRecep);
+    log.info(`✓ ${recepciones.length} recepciones leídas (${mesesRecep} meses)`);
     step('recepciones', `Recepciones: ${recepciones.length} albaranes leídos`, 'ok');
   } catch (e) {
     log.warn('Recepciones no disponibles:', e.message);
     step('recepciones', 'Recepciones no disponibles — precios de albarán omitidos', 'warn');
+  }
+
+  // Albaranes del mayorista principal (22/12/2026): ventanas de reposicion.
+  try {
+    const albaranes = await farmatic.fetchAlbaranesMayorista(90);
+    if (albaranes.length > 0) {
+      await api.request('/api/sync/albaranes-mayorista', {
+        method: 'POST',
+        body: JSON.stringify({ albaranes }),
+      });
+      log.info(`✓ Albaranes mayorista: ${albaranes.length} subidos (ultimos 90 dias)`);
+    }
+  } catch (e) {
+    log.warn('syncAlbaranesMayorista omitido:', e.message);
+  }
+
+  // Receta XXI (22/12/2026): solo farmacias andaluzas. Si no existe la vista
+  // vFilesRXXI_InfoDet el fetch devuelve [] y aqui no se hace nada. NUSS siempre
+  // va hasheado con la sal fija de la farmacia (xf_sync.getSalNuss).
+  try {
+    const { getSalNuss } = require('./xf_sync');
+    const sal = getSalNuss();
+    const diasRxxi = backfillPendiente() ? 730 : 45;
+    const rxxiLineas = await farmatic.fetchRxxiLineas(sal, diasRxxi);
+    if (rxxiLineas.length > 0) {
+      await api.request('/api/sync/rxxi-lineas', {
+        method: 'POST',
+        body: JSON.stringify({ lineas: rxxiLineas }),
+      });
+      log.info(`✓ Receta XXI: ${rxxiLineas.length} lineas subidas (${diasRxxi} dias)`);
+    }
+  } catch (e) {
+    log.warn('syncRxxi omitido:', e.message);
   }
 
   // Detalle línea a línea (Módulo Compras, Fase 3) — para que el backend pueda cerrar solo
@@ -1175,10 +1212,14 @@ async function runSync(opts = {}) {
     log.warn('syncCronicosAlertas omitido:', e.message);
   }
 
+  // Sustituido por syncXFBloque (22/12/2026): la lista de pacientes del protocolo sale de
+  // PACIENTE + ClienteRGPD + FPACIENTE y va a /api/sync/xf/pacientes. cronicos_clientes
+  // queda obsoleto, no se envia mas.
   try {
-    await syncCronicosClientes(api, log);
+    const pool = await farmatic.getPool();
+    await syncXFBloque(pool, api, log);
   } catch (e) {
-    log.warn('syncCronicosClientes omitido:', e.message);
+    log.warn('syncXFBloque omitido:', e.message);
   }
 
   try {

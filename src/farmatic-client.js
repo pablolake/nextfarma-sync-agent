@@ -972,6 +972,28 @@ async function fetchVentasPaciente(desde) {
   const desdeDate = desde ? new Date(desde) : (() => { const d = new Date(); d.setDate(d.getDate() - 30); return d; })();
   const desdeISO  = desdeDate.toISOString().slice(0, 10) + 'T00:00:00';
 
+  // Tipo de receta (22/12/2026): LineaVenta.TipoAportacion. 99 o blanco = sin receta.
+  // RXXI (Andalucia): si la venta esta en FilesRXXIVenta, es receta electronica andaluza.
+  // Ambos son defensivos: si la columna/tabla no existe, dejamos NULL / false.
+  let selTipoAportacion = 'NULL AS tipo_aportacion';
+  try {
+    const colsLV = await p.request().query(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'LineaVenta' AND COLUMN_NAME = 'TipoAportacion'`
+    );
+    if (colsLV.recordset.length > 0) selTipoAportacion = 'lv.TipoAportacion AS tipo_aportacion';
+  } catch { /* defensivo */ }
+
+  let selRxxi = 'CAST(0 AS bit) AS es_rxxi', joinRxxi = '';
+  try {
+    const tR = await p.request().query(
+      `SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'FilesRXXIVenta'`
+    );
+    if (tR.recordset.length > 0) {
+      joinRxxi = 'LEFT JOIN FilesRXXIVenta rxv ON rxv.IdVenta = v.IdVenta';
+      selRxxi  = 'CAST(CASE WHEN rxv.IdVenta IS NULL THEN 0 ELSE 1 END AS bit) AS es_rxxi';
+    }
+  } catch { /* defensivo */ }
+
   const result = await p.request()
     .input('desde', sql.DateTime, desdeISO)
     .query(`
@@ -985,10 +1007,12 @@ async function fetchVentasPaciente(desde) {
         v.XVend_IdVendedor                   AS vendedor_id,
         v.XClie_IdCliente                    AS id_cliente,
         ${selCip},
-        NULL                                 AS tipo_receta
+        ${selTipoAportacion},
+        ${selRxxi}
       FROM LineaVenta lv
       INNER JOIN Venta v ON lv.IdVenta = v.IdVenta
       ${joinCip}
+      ${joinRxxi}
       WHERE v.FechaHora >= @desde
         AND ${fac.filtro}
         AND lv.Cantidad > 0
@@ -1004,6 +1028,10 @@ async function fetchVentasPaciente(desde) {
     if (!fechaHora || isNaN(fechaHora.getTime())) continue;
     const uds = Number(r.uds);
     if (isNaN(uds) || uds <= 0) continue;
+    // tipo_receta: TipoAportacion raw (99 o blanco = sin receta, Railway decide significado).
+    // Guardamos como string para no perder leading zeros si los hay.
+    const tipoRaw = r.tipo_aportacion;
+    const tipoReceta = (tipoRaw == null || String(tipoRaw).trim() === '') ? null : String(tipoRaw).trim();
     lineas.push({
       id_venta:    r.id_venta != null ? String(r.id_venta) : null,
       id_nlinea:   r.id_nlinea != null ? Number(r.id_nlinea) : null,
@@ -1014,7 +1042,8 @@ async function fetchVentasPaciente(desde) {
       vendedor_id: r.vendedor_id != null ? Number(r.vendedor_id) : null,
       id_cliente:  r.id_cliente != null ? String(r.id_cliente) : null,
       cip:         r.cip        != null ? String(r.cip).trim()   : null,
-      tipo_receta: null,
+      tipo_receta: tipoReceta,
+      es_rxxi:     r.es_rxxi === true || r.es_rxxi === 1,
     });
   }
   log.info(`fetchVentasPaciente: ${lineas.length} líneas desde ${desdeISO.slice(0, 10)}`);
@@ -4631,8 +4660,86 @@ async function sincronizarGruposFarmatic(bandas, logFn, warnFn) {
   return { creados, actualizados, borrados, cnAniadidos, cnQuitados, advertencias };
 }
 
+// Receta XXI Andalucia (22/12/2026) — solo en farmacias andaluzas; la vista
+// vFilesRXXI_InfoDet no existe fuera. Devolvemos [] silenciosamente si no hay.
+// NUSS = identificador del paciente andaluz; se hashea con SHA-256 y una sal fija
+// por farmacia (la sal la gestiona xf_sync.js, llega aqui como parametro).
+async function fetchRxxiLineas(salNuss, diasAtras = 45) {
+  const p = await getPool();
+  const crypto = require('crypto');
+  const r = await p.request()
+    .input('dias', sql.Int, diasAtras)
+    .query(`
+      SELECT d.NPresc           AS n_presc,
+             LTRIM(RTRIM(d.Codigo))     AS cn_prescrito,
+             LTRIM(RTRIM(d.CodigoDisp)) AS cn_dispensado,
+             d.Fecha             AS fecha,
+             d.Envases           AS envases,
+             rxv.IdVenta         AS id_venta,
+             rxx.NUSS            AS nuss
+        FROM vFilesRXXI_InfoDet d
+        LEFT JOIN FilesRXXIVenta rxv ON rxv.NPresc = d.NPresc
+        LEFT JOIN FilesRXXI rxx       ON rxx.NPresc = d.NPresc
+       WHERE d.Fecha >= DATEADD(day, -@dias, GETDATE())
+    `).catch(err => {
+      log.debug?.(`fetchRxxiLineas omitido (no es farmacia andaluza?): ${err.message}`);
+      return { recordset: [] };
+    });
+  return r.recordset.map(row => {
+    const nuss = row.nuss != null ? String(row.nuss).trim() : null;
+    const nussHash = nuss
+      ? crypto.createHash('sha256').update(salNuss + ':' + nuss).digest('hex')
+      : null;
+    return {
+      n_presc: row.n_presc != null ? String(row.n_presc).trim() : null,
+      cn_prescrito: row.cn_prescrito || null,
+      cn_dispensado: row.cn_dispensado || null,
+      fecha: row.fecha ? row.fecha.toISOString() : null,
+      envases: row.envases != null ? Number(row.envases) : null,
+      id_venta: row.id_venta != null ? String(row.id_venta) : null,
+      nuss_hash: nussHash,   // SHA-256(salFarmacia + ':' + NUSS) — nunca el NUSS en claro
+    };
+  });
+}
+
+// Albaranes del mayorista principal (22/12/2026) — ultimos N dias (default 90).
+// Para ventanas de reposicion y stock minimo del favorito.
+// Nota: vRecep.Nombre es la persona que recepciona, no el proveedor.
+async function fetchAlbaranesMayorista(diasAtras = 90) {
+  const p = await getPool();
+  const r = await p.request()
+    .input('dias', sql.Int, diasAtras)
+    .query(`
+      SELECT f.numeroAlbaran                       AS numero_albaran,
+             f.nombreProveedor                     AS nombre_proveedor,
+             f.ruta                                AS ruta,
+             f.fechaAlbaran                        AS fecha_albaran,
+             f.horaAlbaran                         AS hora_albaran,
+             r.Fecha                               AS fecha_recepcion,
+             CONVERT(varchar(8), r.Hora, 108)      AS hora_recepcion
+        FROM Fedicom_Albaran f
+        JOIN AlbaranRecep ar ON ar.IdAlbaran = f.numeroAlbaran
+        JOIN Recep r         ON r.IdRecepcion = ar.IdRecepcion
+       WHERE f.fechaAlbaran >= DATEADD(day, -@dias, GETDATE())
+    `).catch(err => {
+      log.warn('fetchAlbaranesMayorista falló (tablas Fedicom_Albaran/AlbaranRecep/Recep no disponibles?):', err.message);
+      return { recordset: [] };
+    });
+  return r.recordset.map(row => ({
+    numero_albaran: row.numero_albaran ? String(row.numero_albaran).trim() : null,
+    nombre_proveedor: row.nombre_proveedor,
+    ruta: row.ruta,
+    fecha_albaran: row.fecha_albaran ? row.fecha_albaran.toISOString() : null,
+    hora_albaran: row.hora_albaran,                            // ya viene como string HH:mm o similar
+    fecha_recepcion: row.fecha_recepcion ? row.fecha_recepcion.toISOString() : null,
+    hora_recepcion: row.hora_recepcion,                        // HH:MM:SS
+  }));
+}
+
 module.exports = {
   getPool,
+  fetchAlbaranesMayorista,
+  fetchRxxiLineas,
   closePool,
   diagnosticarErrorConexion,
   fetchProductos,
