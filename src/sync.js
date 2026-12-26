@@ -8,6 +8,7 @@ const api      = require('./api-client');
 const log      = require('./logger');
 const { syncCronicos, syncCronicosClientes, syncClientesResumen } = require('./cronicos_sync');
 const { syncXFBloque } = require('./xf_sync');
+const { syncVentasCruzadas } = require('./ventas_cruzadas_sync');
 const { syncFidelidadMarca } = require('./fidelidad_marca_sync');
 
 const { PVL_FACTOR } = farmatic;
@@ -1243,6 +1244,15 @@ async function runSync(opts = {}) {
     await syncXFBloque(pool, api, log);
   } catch (e) {
     log.warn('syncXFBloque omitido:', e.message);
+  }
+
+  // Ventas cruzadas de Farmatic → XF (26/12/2026): lote completo en cada sync. Aparte de
+  // syncXFBloque para que no dependa de XF_Mostrador ni de lo que pase con sus apartados.
+  try {
+    const pool = await farmatic.getPool();
+    await syncVentasCruzadas(pool, api, log);
+  } catch (e) {
+    log.warn('syncVentasCruzadas omitido:', e.message);
   }
 
   try {

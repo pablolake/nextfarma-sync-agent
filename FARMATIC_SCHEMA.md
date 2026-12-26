@@ -155,6 +155,19 @@ Tabla de relación artículo ↔ lista. Se **lee y escribe** si el wizard paso 3
 
 ---
 
+### `VentaCruzada`, `LineaVentaCruzada` y `Observaciones` (VCZ) — Ventas cruzadas
+Se leen enteras en cada sync y se mandan a `/api/sync/xf/ventas-cruzadas` (`src/ventas_cruzadas_sync.js`). **Solo lectura.**
+
+| Tabla | Columnas leídas |
+|-------|-----------------|
+| `VentaCruzada` | Todas. Se usan `IdVentaCruzada`, `Descripcion`, `TipoElemento` (A/L/G), `CodigoElemento`, `NoMostrarSinStock` |
+| `LineaVentaCruzada` | `IdVentaCruzada`, `Elemento`, `Tipo` (solo `A`), `Proponer` |
+| `Observaciones` | `IdCodigo`, `IdLinea`, `Linea` con `IdTipo = 'VCZ'` |
+
+> **Pendiente**: confirmar qué columna de `VentaCruzada` indica si está activa. Si no se reconoce, `activa` va a `null` y el log muestra las columnas que hay.
+
+---
+
 ### `Encargo` — Encargos pendientes
 Se leen los últimos 50 encargos activos en cada sync.
 
