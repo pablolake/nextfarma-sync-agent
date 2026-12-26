@@ -173,12 +173,12 @@ async function syncXFBloque(farmaticPool, apiClient, logger = log) {
   // 3. Pacientes (lista completa, Farmatic — siempre se intenta)
   try {
     const pacientes = await fetchPacientes(farmaticPool);
-    const r = await apiClient.request('/api/sync/xf/pacientes', {
+    // body va como objeto: api.request ya hace el JSON.stringify (hacerlo tambien aqui daba HTTP 400).
+    await apiClient.request('/api/sync/xf/pacientes', {
       method: 'POST',
-      body: JSON.stringify({ pacientes }),
+      body: { pacientes },
     });
     logger.info(`✓ XF pacientes: ${pacientes.length} subidos (altas/bajas detecta Railway)`);
-    return r;
   } catch (e) {
     logger.warn(`XF pacientes omitido: ${e.message}`);
   }
@@ -198,7 +198,7 @@ async function syncXFBloque(farmaticPool, apiClient, logger = log) {
     if (avisos.length > 0) {
       await apiClient.request('/api/sync/xf/avisos', {
         method: 'POST',
-        body: JSON.stringify({ avisos }),
+        body: { avisos },
       });
       st.avisosLastId = avisos[avisos.length - 1].id;
       saveState(st);
@@ -215,7 +215,7 @@ async function syncXFBloque(farmaticPool, apiClient, logger = log) {
     const bajas = await fetchBajas(xfp);
     await apiClient.request('/api/sync/xf/bajas', {
       method: 'POST',
-      body: JSON.stringify({ bajas }),
+      body: { bajas },
     });
     logger.info(`✓ XF bajas: ${bajas.length} subidas`);
   } catch (e) {
@@ -229,7 +229,7 @@ async function syncXFBloque(farmaticPool, apiClient, logger = log) {
     if (desab.length > 0) {
       await apiClient.request('/api/sync/xf/desabastecimientos', {
         method: 'POST',
-        body: JSON.stringify({ desabastecimientos: desab }),
+        body: { desabastecimientos: desab },
       });
       st.desabLastId = desab[desab.length - 1].id;
       saveState(st);

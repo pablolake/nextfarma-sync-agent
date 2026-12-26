@@ -607,7 +607,7 @@ async function runSync(opts = {}) {
     if (albaranes.length > 0) {
       await api.request('/api/sync/albaranes-mayorista', {
         method: 'POST',
-        body: JSON.stringify({ albaranes }),
+        body: { albaranes },
       });
       log.info(`✓ Albaranes mayorista: ${albaranes.length} subidos (ultimos 90 dias)`);
     }
@@ -626,10 +626,16 @@ async function runSync(opts = {}) {
     const diasRxxi = necesitaBackfillRxxi ? 730 : 45;
     const rxxiLineas = await farmatic.fetchRxxiLineas(sal, diasRxxi);
     if (rxxiLineas.length > 0) {
-      await api.request('/api/sync/rxxi-lineas', {
-        method: 'POST',
-        body: JSON.stringify({ lineas: rxxiLineas }),
-      });
+      // Por lotes: XF guarda linea a linea y 24 meses en una sola peticion pasarian del
+      // timeout. Si un lote falla se sale por el catch y el flag queda pendiente, asi que
+      // la carga inicial se repite en el siguiente sync (es un upsert, no duplica).
+      const LOTE_RXXI = 1000;
+      for (let i = 0; i < rxxiLineas.length; i += LOTE_RXXI) {
+        await api.request('/api/sync/rxxi-lineas', {
+          method: 'POST',
+          body: { lineas: rxxiLineas.slice(i, i + LOTE_RXXI) },
+        });
+      }
       log.info(`✓ Receta XXI: ${rxxiLineas.length} lineas subidas (${diasRxxi} dias)`);
       if (flagRxxi24m.pendiente()) flagRxxi24m.marcar();
     }
