@@ -60,7 +60,10 @@ CREATE TABLE LineaVenta (
   Codigo      VARCHAR(20),
   Cantidad    DECIMAL(10,3),
   ImporteNeto DECIMAL(10,4),
-  PVP         DECIMAL(10,4)
+  PVP         DECIMAL(10,4),
+  TipoAportacion VARCHAR(5),
+  DescuentoLinea DECIMAL(10,2) DEFAULT 0,
+  DescuentoOpera DECIMAL(10,2) DEFAULT 0
 );
 GO
 

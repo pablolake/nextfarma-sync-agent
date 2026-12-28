@@ -9,6 +9,7 @@ const log      = require('./logger');
 const { syncCronicos, syncCronicosClientes, syncClientesResumen } = require('./cronicos_sync');
 const { syncXFBloque } = require('./xf_sync');
 const { syncVentasCruzadas } = require('./ventas_cruzadas_sync');
+const { syncFacturacionDiaria } = require('./facturacion_diaria_sync');
 const { syncFidelidadMarca } = require('./fidelidad_marca_sync');
 
 const { PVL_FACTOR } = farmatic;
@@ -116,6 +117,34 @@ function makeBackfillFlag(nombre) {
 }
 const flagRecep24m = makeBackfillFlag('backfill_recepciones_24m_v1.done');
 const flagRxxi24m  = makeBackfillFlag('backfill_rxxi_24m_v1.done');
+const flagFacturacionHist = makeBackfillFlag('backfill_facturacion_diaria_v1.done');
+const flagVpCampos        = makeBackfillFlag('backfill_ventas_paciente_campos_v1.done');
+
+// Reenvío único de las líneas de venta ya enviadas, para que XF rellene pvp, tipo_aportacion,
+// receta_ficha y tipo_venta (28/12/2026). ventas_paciente empezó a enviarse el 05/12/2026 con
+// 24 meses hacia atrás, así que desde el 01/12/2024 está todo lo que XF puede tener. Mes a mes,
+// para no cargar dos años de líneas en memoria. Si algo falla no se marca y se repite entero en
+// el siguiente ciclo (el upsert de XF no duplica).
+const VP_CAMPOS_DESDE = { anio: 2024, mes: 11 }; // mes en base 0: diciembre
+async function reenviarCamposVentasPaciente(step) {
+  const ahora = new Date();
+  let enviadas = 0;
+  for (let i = 0; ; i++) {
+    const ini = new Date(Date.UTC(VP_CAMPOS_DESDE.anio, VP_CAMPOS_DESDE.mes + i, 1));
+    if (ini > ahora) break;
+    const fin = new Date(Date.UTC(VP_CAMPOS_DESDE.anio, VP_CAMPOS_DESDE.mes + i + 1, 1));
+    const mes = ini.toISOString().slice(0, 7);
+    step('vp-campos', `Reenviando histórico de líneas de venta… (${mes})`, 'running');
+    const lineas = await farmatic.fetchVentasPaciente(ini, { hasta: fin, lanzarError: true });
+    if (!lineas.length) continue;
+    const r = await api.enviarVentasPaciente(lineas);
+    if (r.errors > 0) throw new Error(`${r.errors} líneas de ${mes} no se pudieron enviar`);
+    enviadas += r.upserts;
+  }
+  flagVpCampos.marcar();
+  log.info(`✓ Histórico de líneas de venta reenviado con los campos nuevos: ${enviadas} líneas`);
+  step('vp-campos', `Histórico de líneas de venta reenviado: ${enviadas} líneas`, 'ok');
+}
 
 async function runSync(opts = {}) {
   const { onStep } = opts;
@@ -1014,10 +1043,23 @@ async function runSync(opts = {}) {
       _ventasPacienteAt = Date.now();
       _ventasPacienteDesdeLigero = new Date().toISOString();
       // Marca el backfill de ventas_paciente como hecho si lo acabamos de ejecutar sin errores.
-      if (ventasPacienteBackfillPendiente() && r.errors === 0) marcarVentasPacienteBackfillHecho();
+      // En ese caso los 24 meses ya han ido con los campos nuevos: no hace falta reenviarlos.
+      if (ventasPacienteBackfillPendiente() && r.errors === 0) {
+        marcarVentasPacienteBackfillHecho();
+        flagVpCampos.marcar();
+      }
     } catch (e) {
       log.warn('Error enviando ventas paciente:', e.message);
       step('env-ventas-paciente', 'Error enviando ventas paciente: ' + e.message, 'error');
+    }
+  }
+
+  if (flagVpCampos.pendiente()) {
+    try {
+      await reenviarCamposVentasPaciente(step);
+    } catch (e) {
+      log.warn('Reenvío del histórico de líneas de venta incompleto (se reintentará):', e.message);
+      step('vp-campos', 'Reenvío del histórico de líneas de venta incompleto', 'warn');
     }
   }
 
@@ -1259,6 +1301,14 @@ async function runSync(opts = {}) {
     await syncVentasCruzadas(pool, api, log);
   } catch (e) {
     log.warn('syncVentasCruzadas omitido:', e.message);
+  }
+
+  // Facturación por día y tipo de venta, calculada en Farmatic → XF (28/12/2026).
+  try {
+    const pool = await farmatic.getPool();
+    await syncFacturacionDiaria(pool, api, flagFacturacionHist, log);
+  } catch (e) {
+    log.warn('syncFacturacionDiaria omitido:', e.message);
   }
 
   try {

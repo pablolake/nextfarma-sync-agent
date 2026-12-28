@@ -68,7 +68,8 @@ Se lee para análisis de ventas mensuales y seguimiento de crónicos.
 | `FechaHora` | Fecha y hora de la venta |
 | `XVend_IdVendedor` | ID del vendedor (se excluyen los de `EXCLUDED_VENDORS`) |
 | `XClie_IdCliente` | ID del cliente (para crónicos) |
-| `TipoVenta` | `'C'` = venta a cliente (se filtran otros tipos) |
+| `TipoVenta` | `'C'` = venta a cliente (se filtran otros tipos). La facturación diaria y `ventas-paciente` llevan todos los tipos |
+| `TotalVenta` | Cobrado del ticket (facturación diaria) |
 | `Facturada` | Columna opcional — si existe, filtra ventas facturadas. Se auto-detecta. |
 
 ---
@@ -81,8 +82,12 @@ Detalle de cada artículo vendido dentro de un ticket.
 | `XVenta_IdVenta` | FK → `Venta.IdVenta` |
 | `Codigo` | Código nacional del artículo vendido |
 | `Cantidad` | Unidades vendidas |
-| `PVP` | Precio de la línea |
-| `Importe` | Importe total de la línea |
+| `PVP` | Precio unitario, con IVA |
+| `ImporteNeto` | Cobrado de la línea, ya con descuentos. Es el `importe` de `ventas-paciente` |
+| `TipoAportacion` | Tipo de aportación. Vacío = sin financiar |
+| `DescuentoLinea`, `DescuentoOpera` | Descuentos de mostrador (facturación diaria) |
+
+> **Facturación diaria** (`src/facturacion_diaria_sync.js`): totales por día y tipo de venta a `/api/sync/xf/facturacion-diaria`. Últimos 40 días en cada ciclo completo y todo el histórico la primera vez. **Solo lectura.** Las reglas están en la cabecera del fichero.
 
 ---
 

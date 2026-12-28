@@ -923,7 +923,11 @@ async function fetchVentasAnuales(anio) {
 // si está disponible. Alimenta el nuevo cálculo de fidelidad_marca y análisis por paciente
 // en Railway. Backfill de 24 meses en el primer sync; a partir de entonces, solo el
 // delta desde el último sync (o 30 días por defecto).
-async function fetchVentasPaciente(desde) {
+//
+// hasta (opcional, exclusivo) acota la lectura para reenviar el histórico por meses. Con
+// lanzarError, un fallo de la consulta se propaga en vez de devolver una lista vacía: quien
+// reenvía el histórico necesita distinguir "mes sin ventas" de "no se pudo leer".
+async function fetchVentasPaciente(desde, { hasta = null, lanzarError = false } = {}) {
   const p   = await getPool();
   const fac = await detectarFiltroFacturada(p);
 
@@ -975,12 +979,26 @@ async function fetchVentasPaciente(desde) {
   // Tipo de receta (22/12/2026): LineaVenta.TipoAportacion. 99 o blanco = sin receta.
   // RXXI (Andalucia): si la venta esta en FilesRXXIVenta, es receta electronica andaluza.
   // Ambos son defensivos: si la columna/tabla no existe, dejamos NULL / false.
+  // pvp, receta_ficha y tipo_venta (28/12/2026): los usa XF para repartir el margen con las
+  // mismas reglas que la facturación diaria (ver facturacion_diaria_sync.js).
   let selTipoAportacion = 'NULL AS tipo_aportacion';
+  let selPvp = 'NULL AS pvp', selTipoVenta = 'NULL AS tipo_venta';
+  let selRecetaFicha = 'NULL AS receta_ficha', joinArticu = '';
   try {
-    const colsLV = await p.request().query(
-      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'LineaVenta' AND COLUMN_NAME = 'TipoAportacion'`
-    );
-    if (colsLV.recordset.length > 0) selTipoAportacion = 'lv.TipoAportacion AS tipo_aportacion';
+    const cols = await p.request().query(`
+      SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE (TABLE_NAME = 'LineaVenta' AND COLUMN_NAME IN ('TipoAportacion', 'PVP'))
+          OR (TABLE_NAME = 'Venta'      AND COLUMN_NAME = 'TipoVenta')
+          OR (TABLE_NAME = 'Articu'     AND COLUMN_NAME = 'Receta')
+    `);
+    const hay = new Set(cols.recordset.map(c => `${c.TABLE_NAME}.${c.COLUMN_NAME}`.toLowerCase()));
+    if (hay.has('lineaventa.tipoaportacion')) selTipoAportacion = 'lv.TipoAportacion AS tipo_aportacion';
+    if (hay.has('lineaventa.pvp'))            selPvp = 'lv.PVP AS pvp';
+    if (hay.has('venta.tipoventa'))           selTipoVenta = 'v.TipoVenta AS tipo_venta';
+    if (hay.has('articu.receta')) {
+      joinArticu     = 'LEFT JOIN Articu a ON a.IdArticu = lv.Codigo';
+      selRecetaFicha = 'CAST(CASE WHEN a.Receta = 1 THEN 1 ELSE 0 END AS bit) AS receta_ficha';
+    }
   } catch { /* defensivo */ }
 
   let selRxxi = 'CAST(0 AS bit) AS es_rxxi', joinRxxi = '';
@@ -994,8 +1012,10 @@ async function fetchVentasPaciente(desde) {
     }
   } catch { /* defensivo */ }
 
-  const result = await p.request()
-    .input('desde', sql.DateTime, desdeISO)
+  const req = p.request().input('desde', sql.DateTime, desdeISO);
+  if (hasta) req.input('hasta', sql.DateTime, new Date(hasta).toISOString().slice(0, 10) + 'T00:00:00');
+
+  const result = await req
     .query(`
       SELECT
         lv.IdVenta                           AS id_venta,
@@ -1008,17 +1028,26 @@ async function fetchVentasPaciente(desde) {
         v.XClie_IdCliente                    AS id_cliente,
         ${selCip},
         ${selTipoAportacion},
+        ${selPvp},
+        ${selRecetaFicha},
+        ${selTipoVenta},
         ${selRxxi}
       FROM LineaVenta lv
       INNER JOIN Venta v ON lv.IdVenta = v.IdVenta
       ${joinCip}
       ${joinRxxi}
+      ${joinArticu}
       WHERE v.FechaHora >= @desde
+        ${hasta ? 'AND v.FechaHora < @hasta' : ''}
         AND ${fac.filtro}
         AND lv.Cantidad > 0
         AND lv.Codigo IS NOT NULL
         ${exclClause}
-    `).catch(err => { log.warn('fetchVentasPaciente falló:', err.message); return { recordset: [] }; });
+    `).catch(err => {
+      if (lanzarError) throw err;
+      log.warn('fetchVentasPaciente falló:', err.message);
+      return { recordset: [] };
+    });
 
   const lineas = [];
   for (const r of result.recordset) {
@@ -1043,6 +1072,10 @@ async function fetchVentasPaciente(desde) {
       id_cliente:  r.id_cliente != null ? String(r.id_cliente) : null,
       cip:         r.cip        != null ? String(r.cip).trim()   : null,
       tipo_receta: tipoReceta,
+      pvp:             r.pvp != null ? +Number(r.pvp).toFixed(4) : null,
+      tipo_aportacion: tipoReceta,
+      receta_ficha:    r.receta_ficha == null ? null : (r.receta_ficha === true || r.receta_ficha === 1),
+      tipo_venta:      String(r.tipo_venta ?? '').trim() || null,
       es_rxxi:     r.es_rxxi === true || r.es_rxxi === 1,
     });
   }
